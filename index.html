@@ -1931,7 +1931,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
   <div id="toast-container" class="toast-container"></div>
 
   <!-- Gerçek Zamanlı Cihazlar Arası WebRTC P2P (PeerJS) & YouTube IFrame API -->
-  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s);" crossorigin="anonymous"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     (function () {
@@ -2501,38 +2501,66 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       }
 
       const MQTT_BROKERS = [
-        'wss://broker.emqx.io:8084/mqtt',
-        'wss://broker.hivemq.com:8884/mqtt',
+        { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
+        { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+        { name: 'Mosquitto', url: 'wss://test.mosquitto.org:8081/mqtt' },
       ];
-      const MQTT_PREFIX = 'wt_birlikte_izle_v3/rooms/';
+      const MQTT_PREFIX = 'wt_izle_v4/';
 
       function roomEventsTopic(slug) {
-        return MQTT_PREFIX + slug + '/events';
+        return MQTT_PREFIX + slug + '/ev';
       }
       function roomStateTopic(slug) {
-        return MQTT_PREFIX + slug + '/state';
+        return MQTT_PREFIX + slug + '/st';
       }
 
-      function publishRetainedRoomState() {
-        if (!state.currentRoom || !state.mqttClient || !state.mqttConnected) return;
+      function compactMessage(m) {
+        return {
+          id: m.id,
+          user_id: m.user_id,
+          username: m.username,
+          content: (m.content || '').slice(0, 500),
+          gif_url: m.gif_url || '',
+          reply_to_id: m.reply_to_id || null,
+          reply_to_username: m.reply_to_username || '',
+          reply_to_preview: (m.reply_to_preview || '').slice(0, 60),
+          reactions: m.reactions || {},
+          created_at: m.created_at || Date.now() / 1000,
+        };
+      }
+
+      function hydrateMessage(m) {
+        return {
+          ...m,
+          avatar_url: m.avatar_url || makeAvatarSvg(m.username || 'IZ'),
+        };
+      }
+
+      function buildCompactSnapshot() {
         const r = state.currentRoom;
-        const snapshot = {
+        if (!r) return null;
+        return {
           type: 'room_snapshot',
           _clientId: state.clientId,
           updated_at: Date.now(),
           room: {
             name: r.name,
-            description: r.description,
-            cover_url: r.cover_url,
-            is_public: r.is_public,
-            host_id: r.host_id,
-            host_username: r.host_username,
+            description: (r.description || '').slice(0, 200),
+            is_public: !!r.is_public,
+            host_id: r.host_id || '',
+            host_username: r.host_username || 'Yönetici',
           },
           playback: computeLivePlayback(r.playback),
-          messages: (r.messages || []).slice(-35),
+          messages: (r.messages || []).slice(-20).map(compactMessage),
         };
+      }
+
+      function publishRetainedRoomState() {
+        if (!state.currentRoom || !state.mqttClient || !state.mqttConnected) return;
+        const snap = buildCompactSnapshot();
+        if (!snap) return;
         try {
-          state.mqttClient.publish(roomStateTopic(r.slug), JSON.stringify(snapshot), { qos: 0, retain: true });
+          state.mqttClient.publish(roomStateTopic(state.currentRoom.slug), JSON.stringify(snap), { qos: 0, retain: true });
         } catch (_) {}
       }
 
@@ -2540,7 +2568,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         const now = Date.now();
         const active = [];
         for (const [uidKey, entry] of state.presenceMap.entries()) {
-          if (now - entry.ts < 20000 || uidKey === state.user?.id) {
+          if (now - entry.ts < 22000 || uidKey === state.user?.id) {
             active.push(entry.participant);
           } else {
             state.presenceMap.delete(uidKey);
@@ -2557,59 +2585,82 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         const me = {
           user_id: state.user.id,
           username: state.user.username,
-          avatar_url: state.user.avatar_url,
           is_guest: false,
           is_host: state.currentRoom.host_id === state.user.id,
         };
-        state.presenceMap.set(me.user_id, { participant: me, ts: Date.now() });
+        state.presenceMap.set(me.user_id, {
+          participant: { ...me, avatar_url: state.user.avatar_url },
+          ts: Date.now(),
+        });
         syncPresenceToParticipants();
         broadcastRoomEvent({ type: 'presence', participant: me }, false);
       }
 
-      function connectMqttForRoom(room, brokerIdx) {
+      function connectMqttForRoom(room, brokerIdx, triedCount) {
+        const attempts = triedCount || 0;
         if (typeof window.mqtt === 'undefined' || !window.mqtt.connect) {
-          $('room-sync-mode-badge').textContent = '● Yerel Senkron';
-          $('ws-conn-badge').textContent = 'Yerel';
+          if (attempts < 4) {
+            setTimeout(() => connectMqttForRoom(room, brokerIdx, attempts + 1), 800);
+            return;
+          }
+          $('room-sync-mode-badge').textContent = '🔴 Senkron Kütüphanesi Yüklenemedi';
+          $('ws-conn-badge').textContent = 'Çevrimdışı';
           return;
         }
-        const url = MQTT_BROKERS[brokerIdx % MQTT_BROKERS.length];
-        state.mqttBrokerIdx = brokerIdx;
-        $('room-sync-mode-badge').textContent = '🟡 Sunucuya Bağlanıyor...';
+        const idx = brokerIdx % MQTT_BROKERS.length;
+        const broker = MQTT_BROKERS[idx];
+        state.mqttBrokerIdx = idx;
+        $('room-sync-mode-badge').textContent = `🟡 ${broker.name} Bağlanıyor...`;
         $('ws-conn-badge').textContent = 'Bağlanıyor...';
 
         let client;
         try {
-          client = window.mqtt.connect(url, {
-            clientId: state.clientId + '_' + Math.random().toString(36).slice(2, 5),
+          client = window.mqtt.connect(broker.url, {
+            clientId: state.clientId + '_' + Math.random().toString(36).slice(2, 6),
             clean: true,
-            connectTimeout: 5000,
-            reconnectPeriod: 3000,
-            keepalive: 30,
+            connectTimeout: 5500,
+            reconnectPeriod: 3500,
+            keepalive: 25,
           });
         } catch (_) {
-          $('room-sync-mode-badge').textContent = '● Yerel Senkron';
+          $('room-sync-mode-badge').textContent = '🔴 Bağlantı Hatası';
           return;
         }
         state.mqttClient = client;
 
         clearTimeout(state.mqttFailoverTimer);
         state.mqttFailoverTimer = setTimeout(() => {
-          if (!state.mqttConnected && state.currentRoom && state.currentRoom.slug === room.slug && brokerIdx + 1 < MQTT_BROKERS.length) {
-            try { client.end(true); } catch (_) {}
-            connectMqttForRoom(room, brokerIdx + 1);
+          if (!state.mqttConnected && state.currentRoom && state.currentRoom.slug === room.slug) {
+            if (attempts + 1 < MQTT_BROKERS.length) {
+              try { client.end(true); } catch (_) {}
+              connectMqttForRoom(room, (idx + 1) % MQTT_BROKERS.length, attempts + 1);
+            } else {
+              $('room-sync-mode-badge').textContent = '🔴 Ağ Portu Engelli';
+              $('ws-conn-badge').textContent = 'Bağlantı Yok';
+              showToast('Canlı senkron sunucusuna ulaşılamadı (ağ/güvenlik duvarı engeli olabilir).');
+            }
           }
-        }, 5500);
+        }, 6000);
 
         client.on('connect', () => {
           clearTimeout(state.mqttFailoverTimer);
           state.mqttConnected = true;
-          $('room-sync-mode-badge').textContent = '🟢 Canlı Senkronize';
+          $('room-sync-mode-badge').textContent = `🟢 Canlı Bağlı (${broker.name})`;
           $('ws-conn-badge').textContent = 'Canlı Bağlı';
+
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('room', room.slug);
+            url.searchParams.set('b', String(idx));
+            window.history.replaceState({}, '', url.toString());
+          } catch (_) {}
 
           client.subscribe([roomEventsTopic(room.slug), roomStateTopic(room.slug)], { qos: 0 }, () => {
             sendPresenceHeartbeat();
-            // Oda kurucusuysa mevcut videoyu/durumu retained olarak hemen yayınla
-            if (state.currentRoom && state.currentRoom.host_id === state.user?.id && state.currentRoom.playback?.video_type !== 'none') {
+            // Yeni katılan cihaz anında mevcut video ve sohbeti ister
+            broadcastRoomEvent({ type: 'request_snapshot' }, false);
+            // Eğer odada zaten video varsa retained olarak hemen yayınla
+            if (state.currentRoom && state.currentRoom.playback && state.currentRoom.playback.video_type !== 'none') {
               publishRetainedRoomState();
             }
           });
@@ -2630,15 +2681,15 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         });
 
         client.on('error', () => {
-          if (!state.mqttConnected && brokerIdx + 1 < MQTT_BROKERS.length) {
+          if (!state.mqttConnected && attempts + 1 < MQTT_BROKERS.length) {
             clearTimeout(state.mqttFailoverTimer);
             try { client.end(true); } catch (_) {}
-            connectMqttForRoom(room, brokerIdx + 1);
+            connectMqttForRoom(room, (idx + 1) % MQTT_BROKERS.length, attempts + 1);
           }
         });
       }
 
-      function setupRoomRealtime(room) {
+      function setupRoomRealtime(room, preferredBrokerIdx) {
         teardownRoomRealtime();
         state.presenceMap.clear();
         if (state.user) {
@@ -2654,7 +2705,6 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           });
         }
 
-        // 1. Aynı tarayıcı farklı sekmeler için anlık BroadcastChannel
         if (typeof BroadcastChannel !== 'undefined') {
           try {
             state.bc = new BroadcastChannel('wt_room_' + room.slug);
@@ -2665,8 +2715,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           } catch (_) {}
         }
 
-        // 2. Farklı cihazlar arası gerçek zamanlı WSS MQTT Pub/Sub (4G/5G ve Wi-Fi uyumlu)
-        connectMqttForRoom(room, 0);
+        const startIdx = Number.isInteger(preferredBrokerIdx) ? preferredBrokerIdx : 0;
+        connectMqttForRoom(room, startIdx, 0);
 
         state.presenceTimer = setInterval(() => {
           sendPresenceHeartbeat();
@@ -2687,7 +2737,10 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
 
       function broadcastRoomEvent(payload, alsoSaveRetained) {
         if (!state.currentRoom) return;
-        const enriched = { ...payload, _clientId: state.clientId, _sender: state.user?.id || '' };
+        const cleanPayload = payload.type === 'chat_message' && payload.message
+          ? { ...payload, message: compactMessage(payload.message) }
+          : payload;
+        const enriched = { ...cleanPayload, _clientId: state.clientId, _sender: state.user?.id || '' };
         if (state.bc) {
           try { state.bc.postMessage(enriched); } catch (_) {}
         }
@@ -2704,21 +2757,29 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       function handleRealtimeEvent(msg) {
         if (!state.currentRoom || !msg) return;
 
+        if (msg.type === 'request_snapshot') {
+          if (state.currentRoom.playback?.video_type !== 'none' || (state.currentRoom.messages || []).length > 0) {
+            const snap = buildCompactSnapshot();
+            if (snap) broadcastRoomEvent(snap, false);
+          }
+          return;
+        }
+
         if (msg.type === 'room_snapshot') {
           const incomingRoom = msg.room || {};
           if (incomingRoom.name) state.currentRoom.name = incomingRoom.name;
           if (incomingRoom.description) state.currentRoom.description = incomingRoom.description;
-          if (incomingRoom.cover_url) state.currentRoom.cover_url = incomingRoom.cover_url;
           if (incomingRoom.host_id && !state.currentRoom.host_id) {
             state.currentRoom.host_id = incomingRoom.host_id;
             state.currentRoom.host_username = incomingRoom.host_username || 'Yönetici';
           }
           if (Array.isArray(msg.messages)) {
-            const existingIds = new Set((state.currentRoom.messages || []).map((m) => m.id));
+            state.currentRoom.messages = state.currentRoom.messages || [];
+            const existingIds = new Set(state.currentRoom.messages.map((m) => m.id));
             let added = false;
             msg.messages.forEach((m) => {
-              if (!existingIds.has(m.id)) {
-                state.currentRoom.messages.push(m);
+              if (m && m.id && !existingIds.has(m.id)) {
+                state.currentRoom.messages.push(hydrateMessage(m));
                 added = true;
               }
             });
@@ -2729,9 +2790,13 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           }
           if (msg.playback && msg.playback.video_type !== 'none') {
             const livePb = computeLivePlayback(msg.playback);
-            state.currentRoom.playback = livePb;
-            $('video-url-input').value = livePb.video_url || '';
-            applyPlaybackState(livePb, true);
+            const curPb = state.currentRoom.playback;
+            const shouldApply = !curPb || curPb.video_type === 'none' || curPb.video_url !== livePb.video_url || Math.abs((curPb.current_time || 0) - livePb.current_time) > 2;
+            if (shouldApply) {
+              state.currentRoom.playback = livePb;
+              $('video-url-input').value = livePb.video_url || '';
+              applyPlaybackState(livePb, true);
+            }
           }
           saveDB(state.db);
           renderRoomHeader();
@@ -2739,13 +2804,18 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         }
 
         if (msg.type === 'presence' && msg.participant) {
-          const isNew = !state.presenceMap.has(msg.participant.user_id);
-          state.presenceMap.set(msg.participant.user_id, { participant: msg.participant, ts: Date.now() });
+          const pHydrated = {
+            ...msg.participant,
+            avatar_url: msg.participant.avatar_url || makeAvatarSvg(msg.participant.username || 'IZ'),
+          };
+          const isNew = !state.presenceMap.has(pHydrated.user_id);
+          state.presenceMap.set(pHydrated.user_id, { participant: pHydrated, ts: Date.now() });
           syncPresenceToParticipants();
-          if (isNew && msg.participant.user_id !== state.user?.id) {
-            appendSystemNotice(`${msg.participant.username} odaya katıldı.`);
-            if (state.currentRoom.host_id === state.user?.id) {
-              publishRetainedRoomState();
+          if (isNew && pHydrated.user_id !== state.user?.id) {
+            appendSystemNotice(`${pHydrated.username} odaya katıldı.`);
+            const snap = buildCompactSnapshot();
+            if (snap && (snap.playback?.video_type !== 'none' || snap.messages.length > 0)) {
+              broadcastRoomEvent(snap, false);
             }
           }
           return;
@@ -2797,9 +2867,10 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         if (msg.type === 'chat_message' && msg.message) {
           state.currentRoom.messages = state.currentRoom.messages || [];
           if (!state.currentRoom.messages.some((m) => m.id === msg.message.id)) {
-            state.currentRoom.messages.push(msg.message);
+            const fullMsg = hydrateMessage(msg.message);
+            state.currentRoom.messages.push(fullMsg);
             saveDB(state.db);
-            appendChatMessage(msg.message);
+            appendChatMessage(fullMsg);
           }
           return;
         }
@@ -2895,7 +2966,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         $('video-url-input').value = room.playback?.video_url || '';
 
         applyPlaybackState(computeLivePlayback(room.playback), true);
-        setupRoomRealtime(room);
+        const bParam = new URLSearchParams(window.location.search).get('b');
+        setupRoomRealtime(room, bParam !== null ? Number(bParam) : 0);
         startRoomTimers();
       }
 
@@ -3791,7 +3863,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         $('room-copy-link-btn').addEventListener('click', () => {
           if (!state.currentRoom) return;
           const base = window.location.href.split('?')[0];
-          const shareUrl = `${base}?room=${encodeURIComponent(state.currentRoom.slug)}`;
+          const shareUrl = `${base}?room=${encodeURIComponent(state.currentRoom.slug)}&b=${state.mqttBrokerIdx || 0}`;
           copyTextSafe(shareUrl).then(() => showToast('Oda bağlantısı kopyalandı! Arkadaşlarınla paylaşabilirsin.'));
         });
         $('toggle-chat-btn').addEventListener('click', () => {
