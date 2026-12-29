@@ -2668,10 +2668,20 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
 
         client.on('message', (topic, messageBuf) => {
           try {
-            const payload = JSON.parse(messageBuf.toString());
+            let text;
+            if (typeof messageBuf === 'string') {
+              text = messageBuf;
+            } else if (messageBuf instanceof Uint8Array || ArrayBuffer.isView(messageBuf)) {
+              text = new TextDecoder('utf-8').decode(messageBuf);
+            } else {
+              text = String(messageBuf);
+            }
+            const payload = JSON.parse(text);
             if (!payload || payload._clientId === state.clientId) return;
             handleRealtimeEvent(payload);
-          } catch (_) {}
+          } catch (err) {
+            console.warn('MQTT mesaj cozumleme hatasi:', err);
+          }
         });
 
         client.on('offline', () => {
