@@ -2502,6 +2502,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
 
       const MQTT_BROKERS = [
         { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
+        { name: 'Eclipse-443', url: 'wss://mqtt.eclipseprojects.io:443/mqtt' },
         { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
         { name: 'Mosquitto', url: 'wss://test.mosquitto.org:8081/mqtt' },
       ];
@@ -2622,8 +2623,19 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
             reconnectPeriod: 3500,
             keepalive: 25,
           });
-        } catch (_) {
-          $('room-sync-mode-badge').textContent = '🔴 Bağlantı Hatası';
+        } catch (err) {
+          const isFramed = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
+          if (!isFramed && attempts + 1 < MQTT_BROKERS.length) {
+            connectMqttForRoom(room, (idx + 1) % MQTT_BROKERS.length, attempts + 1);
+            return;
+          }
+          if (isFramed) {
+            $('room-sync-mode-badge').textContent = '🟡 Önizleme Modu (GitHub Linkinden Aç)';
+            $('ws-conn-badge').textContent = 'Önizleme';
+          } else {
+            $('room-sync-mode-badge').textContent = '🔴 Bağlantı Engellendi (Tarayıcıda Aç)';
+            $('ws-conn-badge').textContent = 'Bağlantı Yok';
+          }
           return;
         }
         state.mqttClient = client;
