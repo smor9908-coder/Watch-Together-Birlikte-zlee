@@ -1538,12 +1538,15 @@
         uiTimer: null,
         syncTimer: null,
         bc: null,
-        mqttClient: null,
+        mqttClients: [],
         mqttConnected: false,
-        mqttBrokerIdx: 0,
         mqttFailoverTimer: null,
         presenceTimer: null,
         presenceMap: new Map(),
+        seenEvIds: new Set(),
+        evSeq: 0,
+        txCount: 0,
+        rxCount: 0,
         clientId: 'wtc_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
         cleanExportHtml: '',
       };
@@ -1737,12 +1740,11 @@
       }
 
       const MQTT_BROKERS = [
-        { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
         { name: 'Eclipse-443', url: 'wss://mqtt.eclipseprojects.io:443/mqtt' },
+        { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
         { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
-        { name: 'Mosquitto', url: 'wss://test.mosquitto.org:8081/mqtt' },
       ];
-      const MQTT_PREFIX = 'wt_izle_v4/';
+      const MQTT_PREFIX = 'wt_izle_v5/';
 
       function roomEventsTopic(slug) {
         return MQTT_PREFIX + slug + '/ev';
@@ -1779,6 +1781,7 @@
         return {
           type: 'room_snapshot',
           _clientId: state.clientId,
+          _evId: state.clientId + '_snap_' + (++state.evSeq),
           updated_at: Date.now(),
           room: {
             name: r.name,
@@ -1792,13 +1795,28 @@
         };
       }
 
+      function updateSyncBadge() {
+        const connectedNames = state.mqttClients.filter((c) => c.connected).map((c) => c.name);
+        state.mqttConnected = connectedNames.length > 0;
+        if (connectedNames.length > 0) {
+          $('room-sync-mode-badge').textContent = `🟢 Canlı Bağlı (${connectedNames.join(', ')})`;
+          $('ws-conn-badge').textContent = 'Canlı Bağlı';
+        }
+      }
+
       function publishRetainedRoomState() {
-        if (!state.currentRoom || !state.mqttClient || !state.mqttConnected) return;
+        if (!state.currentRoom) return;
+        const active = state.mqttClients.filter((c) => c.connected && c.client);
+        if (active.length === 0) return;
         const snap = buildCompactSnapshot();
         if (!snap) return;
-        try {
-          state.mqttClient.publish(roomStateTopic(state.currentRoom.slug), JSON.stringify(snap), { qos: 0, retain: true });
-        } catch (_) {}
+        const raw = JSON.stringify(snap);
+        const topic = roomStateTopic(state.currentRoom.slug);
+        active.forEach((entry) => {
+          try {
+            entry.client.publish(topic, raw, { qos: 0, retain: true });
+          } catch (_) {}
+        });
       }
 
       function syncPresenceToParticipants() {
@@ -1833,123 +1851,127 @@
         broadcastRoomEvent({ type: 'presence', participant: me }, false);
       }
 
-      function connectMqttForRoom(room, brokerIdx, triedCount) {
-        const attempts = triedCount || 0;
+      function connectMqttForRoom(room, retryCount) {
+        const tries = retryCount || 0;
         if (typeof window.mqtt === 'undefined' || !window.mqtt.connect) {
-          if (attempts < 4) {
-            setTimeout(() => connectMqttForRoom(room, brokerIdx, attempts + 1), 800);
+          if (tries < 5) {
+            setTimeout(() => connectMqttForRoom(room, tries + 1), 700);
             return;
           }
           $('room-sync-mode-badge').textContent = '🔴 Senkron Kütüphanesi Yüklenemedi';
           $('ws-conn-badge').textContent = 'Çevrimdışı';
           return;
         }
-        const idx = brokerIdx % MQTT_BROKERS.length;
-        const broker = MQTT_BROKERS[idx];
-        state.mqttBrokerIdx = idx;
-        $('room-sync-mode-badge').textContent = `🟡 ${broker.name} Bağlanıyor...`;
+
+        $('room-sync-mode-badge').textContent = '🟡 Canlı Sunuculara Bağlanıyor...';
         $('ws-conn-badge').textContent = 'Bağlanıyor...';
 
-        let client;
-        try {
-          client = window.mqtt.connect(broker.url, {
-            clientId: state.clientId + '_' + Math.random().toString(36).slice(2, 6),
-            clean: true,
-            connectTimeout: 5500,
-            reconnectPeriod: 3500,
-            keepalive: 25,
-          });
-        } catch (err) {
-          const isFramed = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
-          if (!isFramed && attempts + 1 < MQTT_BROKERS.length) {
-            connectMqttForRoom(room, (idx + 1) % MQTT_BROKERS.length, attempts + 1);
+        let syncBlockedCount = 0;
+        MQTT_BROKERS.forEach((broker) => {
+          let client;
+          try {
+            client = window.mqtt.connect(broker.url, {
+              clientId: state.clientId + '_' + broker.name.slice(0, 3) + '_' + Math.random().toString(36).slice(2, 6),
+              clean: true,
+              connectTimeout: 6500,
+              reconnectPeriod: 4000,
+              keepalive: 25,
+            });
+          } catch (_) {
+            syncBlockedCount += 1;
             return;
           }
-          if (isFramed) {
-            $('room-sync-mode-badge').textContent = '🟡 Önizleme Modu (GitHub Linkinden Aç)';
-            $('ws-conn-badge').textContent = 'Önizleme';
-          } else {
-            $('room-sync-mode-badge').textContent = '🔴 Bağlantı Engellendi (Tarayıcıda Aç)';
-            $('ws-conn-badge').textContent = 'Bağlantı Yok';
-          }
+
+          const entry = { name: broker.name, url: broker.url, client, connected: false };
+          state.mqttClients.push(entry);
+
+          client.on('connect', () => {
+            if (!state.currentRoom || state.currentRoom.slug !== room.slug) {
+              try { client.end(true); } catch (_) {}
+              return;
+            }
+            entry.connected = true;
+            clearTimeout(state.mqttFailoverTimer);
+            updateSyncBadge();
+
+            client.subscribe([roomEventsTopic(room.slug), roomStateTopic(room.slug)], { qos: 0 }, () => {
+              sendPresenceHeartbeat();
+              broadcastRoomEvent({ type: 'request_snapshot' }, false);
+              if (state.currentRoom && state.currentRoom.playback && state.currentRoom.playback.video_type !== 'none') {
+                publishRetainedRoomState();
+              }
+            });
+          });
+
+          client.on('message', (topic, messageBuf) => {
+            try {
+              let text;
+              if (typeof messageBuf === 'string') {
+                text = messageBuf;
+              } else if (messageBuf instanceof Uint8Array || ArrayBuffer.isView(messageBuf)) {
+                text = new TextDecoder('utf-8').decode(messageBuf);
+              } else {
+                text = String(messageBuf);
+              }
+              const payload = JSON.parse(text);
+              if (!payload || payload._clientId === state.clientId) return;
+              if (payload._evId) {
+                if (state.seenEvIds.has(payload._evId)) return;
+                state.seenEvIds.add(payload._evId);
+                if (state.seenEvIds.size > 300) {
+                  const first = state.seenEvIds.values().next().value;
+                  state.seenEvIds.delete(first);
+                }
+              }
+              state.rxCount += 1;
+              handleRealtimeEvent(payload);
+            } catch (err) {
+              console.warn('MQTT mesaj cozumleme hatasi:', err);
+            }
+          });
+
+          client.on('offline', () => {
+            entry.connected = false;
+            const stillConnected = state.mqttClients.some((c) => c.connected);
+            if (!stillConnected) {
+              state.mqttConnected = false;
+              $('room-sync-mode-badge').textContent = '🟡 Yeniden Bağlanıyor...';
+              $('ws-conn-badge').textContent = 'Yeniden Bağlanıyor';
+            } else {
+              updateSyncBadge();
+            }
+          });
+
+          client.on('error', () => {
+            entry.connected = false;
+          });
+        });
+
+        if (syncBlockedCount === MQTT_BROKERS.length) {
+          const isFramed = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
+          $('room-sync-mode-badge').textContent = isFramed
+            ? '🟡 Önizleme Modu (GitHub Linkinden Aç)'
+            : '🔴 Bağlantı Engellendi (Tarayıcıda Aç)';
+          $('ws-conn-badge').textContent = isFramed ? 'Önizleme' : 'Bağlantı Yok';
           return;
         }
-        state.mqttClient = client;
 
         clearTimeout(state.mqttFailoverTimer);
         state.mqttFailoverTimer = setTimeout(() => {
           if (!state.mqttConnected && state.currentRoom && state.currentRoom.slug === room.slug) {
-            if (attempts + 1 < MQTT_BROKERS.length) {
-              try { client.end(true); } catch (_) {}
-              connectMqttForRoom(room, (idx + 1) % MQTT_BROKERS.length, attempts + 1);
-            } else {
-              $('room-sync-mode-badge').textContent = '🔴 Ağ Portu Engelli';
-              $('ws-conn-badge').textContent = 'Bağlantı Yok';
-              showToast('Canlı senkron sunucusuna ulaşılamadı (ağ/güvenlik duvarı engeli olabilir).');
-            }
+            $('room-sync-mode-badge').textContent = '🔴 Sunucuya Ulaşılamadı (Tekrar Dene)';
+            $('ws-conn-badge').textContent = 'Bağlantı Yok';
+            showToast('Canlı senkron sunucusuna ulaşılamadı. Rozete tıklayıp yeniden deneyebilirsin.');
           }
-        }, 6000);
-
-        client.on('connect', () => {
-          clearTimeout(state.mqttFailoverTimer);
-          state.mqttConnected = true;
-          $('room-sync-mode-badge').textContent = `🟢 Canlı Bağlı (${broker.name})`;
-          $('ws-conn-badge').textContent = 'Canlı Bağlı';
-
-          try {
-            const url = new URL(window.location.href);
-            url.searchParams.set('room', room.slug);
-            url.searchParams.set('b', String(idx));
-            window.history.replaceState({}, '', url.toString());
-          } catch (_) {}
-
-          client.subscribe([roomEventsTopic(room.slug), roomStateTopic(room.slug)], { qos: 0 }, () => {
-            sendPresenceHeartbeat();
-            // Yeni katılan cihaz anında mevcut video ve sohbeti ister
-            broadcastRoomEvent({ type: 'request_snapshot' }, false);
-            // Eğer odada zaten video varsa retained olarak hemen yayınla
-            if (state.currentRoom && state.currentRoom.playback && state.currentRoom.playback.video_type !== 'none') {
-              publishRetainedRoomState();
-            }
-          });
-        });
-
-        client.on('message', (topic, messageBuf) => {
-          try {
-            let text;
-            if (typeof messageBuf === 'string') {
-              text = messageBuf;
-            } else if (messageBuf instanceof Uint8Array || ArrayBuffer.isView(messageBuf)) {
-              text = new TextDecoder('utf-8').decode(messageBuf);
-            } else {
-              text = String(messageBuf);
-            }
-            const payload = JSON.parse(text);
-            if (!payload || payload._clientId === state.clientId) return;
-            handleRealtimeEvent(payload);
-          } catch (err) {
-            console.warn('MQTT mesaj cozumleme hatasi:', err);
-          }
-        });
-
-        client.on('offline', () => {
-          state.mqttConnected = false;
-          $('room-sync-mode-badge').textContent = '🟡 Yeniden Bağlanıyor...';
-          $('ws-conn-badge').textContent = 'Yeniden Bağlanıyor';
-        });
-
-        client.on('error', () => {
-          if (!state.mqttConnected && attempts + 1 < MQTT_BROKERS.length) {
-            clearTimeout(state.mqttFailoverTimer);
-            try { client.end(true); } catch (_) {}
-            connectMqttForRoom(room, (idx + 1) % MQTT_BROKERS.length, attempts + 1);
-          }
-        });
+        }, 7500);
       }
 
-      function setupRoomRealtime(room, preferredBrokerIdx) {
+      function setupRoomRealtime(room) {
         teardownRoomRealtime();
         state.presenceMap.clear();
+        state.seenEvIds.clear();
+        state.txCount = 0;
+        state.rxCount = 0;
         if (state.user) {
           state.presenceMap.set(state.user.id, {
             participant: {
@@ -1968,13 +1990,17 @@
             state.bc = new BroadcastChannel('wt_room_' + room.slug);
             state.bc.onmessage = (ev) => {
               if (!ev.data || ev.data._clientId === state.clientId) return;
+              if (ev.data._evId) {
+                if (state.seenEvIds.has(ev.data._evId)) return;
+                state.seenEvIds.add(ev.data._evId);
+              }
+              state.rxCount += 1;
               handleRealtimeEvent(ev.data);
             };
           } catch (_) {}
         }
 
-        const startIdx = Number.isInteger(preferredBrokerIdx) ? preferredBrokerIdx : 0;
-        connectMqttForRoom(room, startIdx, 0);
+        connectMqttForRoom(room, 0);
 
         state.presenceTimer = setInterval(() => {
           sendPresenceHeartbeat();
@@ -1988,9 +2014,15 @@
         clearTimeout(state.mqttFailoverTimer);
         if (state.presenceTimer) { clearInterval(state.presenceTimer); state.presenceTimer = null; }
         if (state.bc) { try { state.bc.close(); } catch (_) {} state.bc = null; }
-        if (state.mqttClient) { try { state.mqttClient.end(true); } catch (_) {} state.mqttClient = null; }
+        if (Array.isArray(state.mqttClients)) {
+          state.mqttClients.forEach((entry) => {
+            try { entry.client && entry.client.end(true); } catch (_) {}
+          });
+        }
+        state.mqttClients = [];
         state.mqttConnected = false;
         state.presenceMap.clear();
+        state.seenEvIds.clear();
       }
 
       function broadcastRoomEvent(payload, alsoSaveRetained) {
@@ -1998,14 +2030,25 @@
         const cleanPayload = payload.type === 'chat_message' && payload.message
           ? { ...payload, message: compactMessage(payload.message) }
           : payload;
-        const enriched = { ...cleanPayload, _clientId: state.clientId, _sender: state.user?.id || '' };
+        const enriched = {
+          ...cleanPayload,
+          _evId: cleanPayload._evId || (state.clientId + '_' + (++state.evSeq)),
+          _clientId: state.clientId,
+          _sender: state.user?.id || '',
+        };
         if (state.bc) {
           try { state.bc.postMessage(enriched); } catch (_) {}
         }
-        if (state.mqttClient && state.mqttConnected) {
-          try {
-            state.mqttClient.publish(roomEventsTopic(state.currentRoom.slug), JSON.stringify(enriched), { qos: 0, retain: false });
-          } catch (_) {}
+        const active = state.mqttClients.filter((c) => c.connected && c.client);
+        if (active.length > 0) {
+          const raw = JSON.stringify(enriched);
+          const topic = roomEventsTopic(state.currentRoom.slug);
+          active.forEach((entry) => {
+            try {
+              entry.client.publish(topic, raw, { qos: 0, retain: false });
+            } catch (_) {}
+          });
+          state.txCount += 1;
           if (alsoSaveRetained) {
             publishRetainedRoomState();
           }
@@ -2223,9 +2266,25 @@
         $('video-warning-banner').classList.add('hidden');
         $('video-url-input').value = room.playback?.video_url || '';
 
+        const vParam = new URLSearchParams(window.location.search).get('v');
+        if (vParam && (!room.playback || room.playback.video_type === 'none')) {
+          const parsedV = parseVideoUrl(vParam);
+          if (parsedV.supported) {
+            room.playback = {
+              video_url: parsedV.video_url,
+              video_type: parsedV.video_type,
+              video_id: parsedV.video_id,
+              video_title: parsedV.video_title,
+              is_playing: true,
+              current_time: 0,
+              updated_at: Date.now() / 1000,
+            };
+            $('video-url-input').value = parsedV.video_url;
+            saveDB(state.db);
+          }
+        }
         applyPlaybackState(computeLivePlayback(room.playback), true);
-        const bParam = new URLSearchParams(window.location.search).get('b');
-        setupRoomRealtime(room, bParam !== null ? Number(bParam) : 0);
+        setupRoomRealtime(room);
         startRoomTimers();
       }
 
@@ -3121,8 +3180,26 @@
         $('room-copy-link-btn').addEventListener('click', () => {
           if (!state.currentRoom) return;
           const base = window.location.href.split('?')[0];
-          const shareUrl = `${base}?room=${encodeURIComponent(state.currentRoom.slug)}&b=${state.mqttBrokerIdx || 0}`;
-          copyTextSafe(shareUrl).then(() => showToast('Oda bağlantısı kopyalandı! Arkadaşlarınla paylaşabilirsin.'));
+          const vUrl = state.currentRoom.playback?.video_url || '';
+          const shareUrl = vUrl
+            ? `${base}?room=${encodeURIComponent(state.currentRoom.slug)}&v=${encodeURIComponent(vUrl)}`
+            : `${base}?room=${encodeURIComponent(state.currentRoom.slug)}`;
+          copyTextSafe(shareUrl).then(() => showToast('Oda ve video bağlantısı kopyalandı!'));
+        });
+        $('room-sync-mode-badge').style.cursor = 'pointer';
+        $('room-sync-mode-badge').title = 'Senkron durumunu kontrol et veya yeniden bağlan';
+        $('room-sync-mode-badge').addEventListener('click', () => {
+          if (!state.currentRoom) return;
+          const names = state.mqttClients.filter((c) => c.connected).map((c) => c.name);
+          if (names.length === 0) {
+            setupRoomRealtime(state.currentRoom);
+            showToast('Canlı sunuculara yeniden bağlanılıyor...');
+          } else {
+            sendPresenceHeartbeat();
+            broadcastRoomEvent({ type: 'request_snapshot' }, false);
+            if (state.currentRoom.playback?.video_type !== 'none') publishRetainedRoomState();
+            showToast(`Bağlı: ${names.join(', ')} | Gönderilen: ${state.txCount} • Alınan: ${state.rxCount}`);
+          }
         });
         $('toggle-chat-btn').addEventListener('click', () => {
           const collapsed = $('room-layout').classList.toggle('chat-collapsed');
