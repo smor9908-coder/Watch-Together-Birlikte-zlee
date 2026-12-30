@@ -901,6 +901,65 @@
       cursor: pointer;
     }
     .dm-chip-btn:hover { background: rgba(16, 185, 129, 0.36); color: #fff; }
+    .prophet-chip-btn {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(16, 185, 129, 0.26));
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fde68a;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .prophet-chip-btn:hover { background: rgba(245, 158, 11, 0.42); color: #fff; }
+    .prophet-role-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(16, 185, 129, 0.28));
+      border: 1px solid rgba(251, 191, 36, 0.6);
+      color: #fef08a;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      letter-spacing: 0.2px;
+    }
+    .prophet-announcement {
+      position: fixed;
+      top: 84px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 120;
+      min-width: 300px;
+      max-width: min(92vw, 540px);
+      padding: 16px 22px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(5, 22, 14, 0.96), rgba(20, 32, 14, 0.96));
+      border: 1.5px solid rgba(251, 191, 36, 0.72);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72), 0 0 34px rgba(245, 158, 11, 0.28), 0 0 24px rgba(16, 185, 129, 0.25);
+      text-align: center;
+      cursor: pointer;
+      animation: prophetPop 0.35s ease;
+    }
+    .prophet-announcement-kicker {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      color: #fbbf24;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+    .prophet-announcement-text {
+      font-size: 16px;
+      font-weight: 800;
+      color: #ecfdf5;
+      line-height: 1.35;
+    }
+    @keyframes prophetPop {
+      from { opacity: 0; transform: translate(-50%, -14px) scale(0.95); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
 </style>
 </head>
 <body>
@@ -1021,7 +1080,7 @@
       </div>
 
       <div class="god-mode-viewer-banner glass hidden" id="god-mode-viewer-banner">
-        <span>👑 <strong>Tanrı Modu Aktif</strong> — Videoyu yalnızca oda kurucusu (<span id="god-mode-host-name">Yönetici</span>) durdurabilir, sarabilir veya değiştirebilir.</span>
+        <span>👑 <strong>Tanrı Modu Aktif</strong> — Yalnızca oda kurucusu (<span id="god-mode-host-name">Yönetici</span>) videoyu durdurabilir, sarabilir veya değiştirebilir. Kendi ekranında başlatmak için <strong>▶</strong> butonuna veya videoya dokunabilirsin.</span>
         <span style="color:#a5f3fc;font-size:12px;">💬 Sohbet &amp; tepkiler herkese açık</span>
       </div>
 
@@ -1349,6 +1408,10 @@
     </div>
   </div>
 
+  <div id="prophet-announcement" class="prophet-announcement hidden" title="Kapatmak için tıklayın">
+    <div class="prophet-announcement-kicker">⚡ TANRI BİLDİRİSİ ⚡</div>
+    <div id="prophet-announcement-text" class="prophet-announcement-text"></div>
+  </div>
   <div id="toast-container" class="toast-container"></div>
 
   <!-- Gerçek Zamanlı Cihazlar Arası WebRTC P2P (PeerJS) & YouTube IFrame API -->
@@ -1978,6 +2041,7 @@
             host_id: r.host_id || '',
             host_username: r.host_username || 'Yönetici',
             god_mode: !!r.god_mode,
+            prophet_ids: Array.isArray(r.prophet_ids) ? r.prophet_ids : [],
           },
           playback: computeLivePlayback(r.playback),
           messages: (r.messages || []).slice(-20).map(compactMessage),
@@ -1995,6 +2059,7 @@
 
       function publishRetainedRoomState() {
         if (!state.currentRoom) return;
+        if (state.currentRoom.host_id && !isCurrentUserHost()) return;
         const active = state.mqttClients.filter((c) => c.connected && c.client);
         if (active.length === 0) return;
         const snap = buildCompactSnapshot();
@@ -2085,9 +2150,12 @@
 
             client.subscribe([roomEventsTopic(room.slug), roomStateTopic(room.slug)], { qos: 0 }, () => {
               sendPresenceHeartbeat();
-              broadcastRoomEvent({ type: 'request_snapshot' }, false);
-              if (state.currentRoom && state.currentRoom.playback && state.currentRoom.playback.video_type !== 'none') {
-                publishRetainedRoomState();
+              if (isCurrentUserHost()) {
+                if (state.currentRoom && state.currentRoom.playback && state.currentRoom.playback.video_type !== 'none') {
+                  publishRetainedRoomState();
+                }
+              } else {
+                broadcastRoomEvent({ type: 'request_snapshot' }, false);
               }
             });
           });
@@ -2248,6 +2316,7 @@
         if (!state.currentRoom || !msg) return;
 
         if (msg.type === 'request_snapshot') {
+          if (state.currentRoom.host_id && !isCurrentUserHost()) return;
           if (state.currentRoom.playback?.video_type !== 'none' || (state.currentRoom.messages || []).length > 0) {
             const snap = buildCompactSnapshot();
             if (snap) broadcastRoomEvent(snap, false);
@@ -2266,6 +2335,10 @@
           if (typeof incomingRoom.god_mode === 'boolean') {
             state.currentRoom.god_mode = incomingRoom.god_mode;
           }
+          if (Array.isArray(incomingRoom.prophet_ids)) {
+            state.currentRoom.prophet_ids = incomingRoom.prophet_ids;
+            renderParticipants();
+          }
           if (Array.isArray(msg.messages)) {
             state.currentRoom.messages = state.currentRoom.messages || [];
             const existingIds = new Set(state.currentRoom.messages.map((m) => m.id));
@@ -2282,13 +2355,22 @@
             }
           }
           if (msg.playback && msg.playback.video_type !== 'none') {
-            const livePb = computeLivePlayback(msg.playback);
             const curPb = state.currentRoom.playback;
-            const shouldApply = !curPb || curPb.video_type === 'none' || curPb.video_url !== livePb.video_url || Math.abs((curPb.current_time || 0) - livePb.current_time) > 2;
-            if (shouldApply) {
-              state.currentRoom.playback = livePb;
-              $('video-url-input').value = livePb.video_url || '';
-              applyPlaybackState(livePb, true);
+            const fromHost = !state.currentRoom.host_id || !msg._sender || msg._sender === state.currentRoom.host_id || msg._sender === incomingRoom.host_id;
+            const hostHasActiveVideo = isCurrentUserHost() && curPb && curPb.video_type !== 'none';
+            if (!hostHasActiveVideo && fromHost) {
+              const incomingTs = msg.playback.video_changed_at || msg.playback.updated_at || 0;
+              const currentTs = (curPb && (curPb.video_changed_at || curPb.updated_at)) || 0;
+              const isNewerOrEmpty = !curPb || curPb.video_type === 'none' || incomingTs >= currentTs - 1;
+              if (isNewerOrEmpty) {
+                const livePb = computeLivePlayback(msg.playback);
+                const shouldApply = !curPb || curPb.video_type === 'none' || curPb.video_url !== livePb.video_url || Math.abs((curPb.current_time || 0) - livePb.current_time) > 2;
+                if (shouldApply) {
+                  state.currentRoom.playback = livePb;
+                  $('video-url-input').value = livePb.video_url || '';
+                  applyPlaybackState(livePb, true);
+                }
+              }
             }
           }
           saveDB(state.db);
@@ -2306,9 +2388,11 @@
           syncPresenceToParticipants();
           if (isNew && pHydrated.user_id !== state.user?.id) {
             appendSystemNotice(`${pHydrated.username} odaya katıldı.`);
-            const snap = buildCompactSnapshot();
-            if (snap && (snap.playback?.video_type !== 'none' || snap.messages.length > 0)) {
-              broadcastRoomEvent(snap, false);
+            if (!state.currentRoom.host_id || isCurrentUserHost()) {
+              const snap = buildCompactSnapshot();
+              if (snap && (snap.playback?.video_type !== 'none' || snap.messages.length > 0)) {
+                broadcastRoomEvent(snap, false);
+              }
             }
           }
           return;
@@ -2319,6 +2403,24 @@
             syncPresenceToParticipants();
             if (msg.username) appendSystemNotice(`${msg.username} odadan ayrıldı.`);
           }
+          return;
+        }
+
+        if (msg.type === 'prophet_announced' && msg.target_user_id) {
+          if (state.currentRoom.host_id && msg._sender && msg._sender !== state.currentRoom.host_id) return;
+          state.currentRoom.prophet_ids = Array.isArray(state.currentRoom.prophet_ids) ? state.currentRoom.prophet_ids : [];
+          if (msg.appointed) {
+            if (!state.currentRoom.prophet_ids.includes(msg.target_user_id)) {
+              state.currentRoom.prophet_ids.push(msg.target_user_id);
+            }
+            showProphetAnnouncement(msg.host_username || state.currentRoom.host_username || 'Tanrı', msg.target_username || 'Bir izleyici');
+            appendSystemNotice(`⚡ Tanrı (${msg.host_username || 'Kurucu'}), ${msg.target_username || 'bir izleyici'} kullanıcısını Peygamber ilan etti! ✨`);
+          } else {
+            state.currentRoom.prophet_ids = state.currentRoom.prophet_ids.filter((id) => id !== msg.target_user_id);
+            appendSystemNotice(`${msg.target_username || 'Kullanıcı'} artık Peygamber değil.`);
+          }
+          saveDB(state.db);
+          renderParticipants();
           return;
         }
 
@@ -2550,10 +2652,15 @@
         const shield = $('god-mode-player-shield');
         if (shield) shield.classList.toggle('hidden', !locked);
 
-        ['btn-play-pause', 'btn-back-10', 'btn-fwd-10', 'seek-bar'].forEach((id) => {
+        ['btn-back-10', 'btn-fwd-10', 'seek-bar'].forEach((id) => {
           const el = $(id);
           if (el) el.disabled = locked;
         });
+        const ppBtn = $('btn-play-pause');
+        if (ppBtn) {
+          ppBtn.disabled = false;
+          ppBtn.title = locked ? 'Videoyu kendi ekranında başlat / eşitle' : 'Oynat / Duraklat';
+        }
       }
 
       function renderRoomHeader() {
@@ -2839,8 +2946,15 @@
           is_playing: true,
           current_time: 0,
           updated_at: Date.now() / 1000,
+          video_changed_at: Date.now() / 1000,
         };
         state.currentRoom.playback = pb;
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.set('room', state.currentRoom.slug);
+          u.searchParams.set('v', parsed.video_url);
+          window.history.replaceState({}, '', u.toString());
+        } catch (_) {}
         saveDB(state.db);
         applyPlaybackState(pb, true);
         broadcastRoomEvent({ type: 'video_changed', playback: pb, changed_by: state.user?.username || 'Kullanıcı' }, true);
@@ -2902,15 +3016,32 @@
       }
 
       /* ---------- Katılımcılar ---------- */
+      let prophetBannerTimer = null;
+      function showProphetAnnouncement(hostName, targetName) {
+        const banner = $('prophet-announcement');
+        const textEl = $('prophet-announcement-text');
+        if (!banner || !textEl) return;
+        textEl.textContent = `Tanrı (${hostName}), ${targetName} kullanıcısını Peygamber ilan etti! ✨`;
+        banner.classList.remove('hidden');
+        clearTimeout(prophetBannerTimer);
+        prophetBannerTimer = setTimeout(() => banner.classList.add('hidden'), 6500);
+      }
+
       function renderParticipants() {
         const list = $('participants-list');
         const room = state.currentRoom;
         $('participants-count-badge').textContent = state.participants.length;
         const isHost = state.user && room && room.host_id === state.user.id;
+        const prophetIds = (room && Array.isArray(room.prophet_ids)) ? room.prophet_ids : [];
 
         list.innerHTML = state.participants.map((p) => {
-          const hostBadge = p.is_host ? '<span title="Oda Yöneticisi">👑</span>' : '';
+          const isProphet = prophetIds.includes(p.user_id);
+          const hostBadge = p.is_host ? '<span title="Oda Yöneticisi (Tanrı)">👑</span>' : '';
+          const prophetBadge = isProphet ? '<span class="prophet-role-badge">✨ Peygamber</span>' : '';
           const guestTag = p.is_guest ? '<small class="muted-text">(Misafir)</small>' : '';
+          const prophetBtn = (isHost && !p.is_host)
+            ? `<button type="button" class="prophet-chip-btn" data-prophet-uid="${escapeHtml(p.user_id)}" data-prophet-name="${escapeHtml(p.username)}">${isProphet ? '🌟 Kaldır' : '✨ Peygamber İlan Et'}</button>`
+            : '';
           const kickBtn = (isHost && !p.is_host) ? `<button type="button" class="kick-btn" data-kick-uid="${escapeHtml(p.user_id)}">Çıkar</button>` : '';
           const dmBtn = (state.user && p.user_id !== state.user.id)
             ? `<button type="button" class="dm-chip-btn" data-dm-uid="${escapeHtml(p.user_id)}" data-dm-name="${escapeHtml(p.username)}">✉️ Özel</button>`
@@ -2920,7 +3051,7 @@
               <span class="status-dot online"></span>
               <img src="${escapeHtml(p.avatar_url || makeAvatarSvg(p.username))}" alt="" />
               <span class="participant-name" data-profile-user="${escapeHtml(p.username)}">${escapeHtml(p.username)}</span>
-              ${hostBadge} ${guestTag} ${dmBtn} ${kickBtn}
+              ${hostBadge} ${prophetBadge} ${guestTag} ${prophetBtn} ${dmBtn} ${kickBtn}
             </div>
           `;
         }).join('');
@@ -2946,6 +3077,33 @@
         list.querySelectorAll('[data-dm-uid]').forEach((btn) => {
           btn.addEventListener('click', () => {
             openDmWith(btn.dataset.dmUid, btn.dataset.dmName);
+          });
+        });
+        list.querySelectorAll('[data-prophet-uid]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (!state.currentRoom || !isCurrentUserHost()) return;
+            const targetId = btn.dataset.prophetUid;
+            const targetName = btn.dataset.prophetName || 'İzleyici';
+            state.currentRoom.prophet_ids = Array.isArray(state.currentRoom.prophet_ids) ? state.currentRoom.prophet_ids : [];
+            const already = state.currentRoom.prophet_ids.includes(targetId);
+            const appointed = !already;
+            if (appointed) {
+              state.currentRoom.prophet_ids.push(targetId);
+              showProphetAnnouncement(state.user?.username || 'Tanrı', targetName);
+              appendSystemNotice(`⚡ Tanrı (${state.user?.username || 'Kurucu'}), ${targetName} kullanıcısını Peygamber ilan etti! ✨`);
+            } else {
+              state.currentRoom.prophet_ids = state.currentRoom.prophet_ids.filter((id) => id !== targetId);
+              appendSystemNotice(`${targetName} artık Peygamber değil.`);
+            }
+            saveDB(state.db);
+            renderParticipants();
+            broadcastRoomEvent({
+              type: 'prophet_announced',
+              target_user_id: targetId,
+              target_username: targetName,
+              appointed,
+              host_username: state.user?.username || 'Tanrı',
+            }, true);
           });
         });
         if (state.chatMode === 'dm' && !state.activeDmUserId) {
@@ -2998,7 +3156,7 @@
           <img class="chat-msg-avatar" src="${escapeHtml(m.avatar_url || makeAvatarSvg(m.username))}" alt="" />
           <div class="chat-msg-body">
             <div class="chat-msg-meta">
-              <span class="chat-msg-author">${escapeHtml(m.username)}</span>
+              <span class="chat-msg-author">${escapeHtml(m.username)}</span>${(state.currentRoom && Array.isArray(state.currentRoom.prophet_ids) && state.currentRoom.prophet_ids.includes(m.user_id)) ? ' <span class="prophet-role-badge">✨ Peygamber</span>' : ''}
               <span class="chat-msg-time">${formatClock(m.created_at)}</span>
             </div>
             ${replyHtml}${textHtml}${gifHtml}
@@ -3666,7 +3824,11 @@
             : '🔓 Tanrı Modu KAPATILDI — Tüm izleyiciler videoyu kontrol edebilir.');
         });
         $('god-mode-player-shield').addEventListener('click', () => {
-          showToast('👑 Tanrı Modu aktif: Videoyu yalnızca oda kurucusu kontrol edebilir.');
+          if (state.currentRoom && state.currentRoom.playback && state.currentRoom.playback.video_type !== 'none') {
+            startVideoLocallyForViewer();
+          } else {
+            showToast('👑 Tanrı Modu aktif: Oda kurucusunun video açması bekleniyor.');
+          }
         });
         $('toggle-chat-btn').addEventListener('click', () => {
           const collapsed = $('room-layout').classList.toggle('chat-collapsed');
@@ -3719,9 +3881,29 @@
           });
         });
 
+        function startVideoLocallyForViewer() {
+          if (!state.currentRoom || !state.currentRoom.playback || state.currentRoom.playback.video_type === 'none') return;
+          const livePb = computeLivePlayback(state.currentRoom.playback);
+          livePb.is_playing = true;
+          applyPlaybackState(livePb, true);
+          const html5 = $('html5-player');
+          if (livePb.video_type === 'direct' && html5) {
+            html5.muted = false;
+            $('btn-mute').textContent = '🔊';
+            html5.play().catch(() => {});
+          } else if (livePb.video_type === 'youtube' && state.ytPlayer && typeof state.ytPlayer.playVideo === 'function') {
+            try { state.ytPlayer.playVideo(); } catch (_) {}
+          }
+          showSyncToast('▶ Video senin ekranında oda zamanıyla başlatıldı.');
+        }
+
         // Oynatıcı butonları
         $('btn-play-pause').addEventListener('click', () => {
           if (!state.lastPlayback || state.lastPlayback.video_type === 'none') return;
+          if (isGodModeLocked()) {
+            startVideoLocallyForViewer();
+            return;
+          }
           triggerPlaybackAction(state.lastPlayback.is_playing ? 'pause' : 'play', getActiveMediaTime());
         });
         $('btn-back-10').addEventListener('click', () => triggerPlaybackAction('seek', Math.max(0, getActiveMediaTime() - 10)));
@@ -3762,6 +3944,10 @@
             spawnFloatingReaction(em, uname);
             broadcastRoomEvent({ type: 'movie_reaction', emoji: em, username: uname });
           });
+        });
+
+        $('prophet-announcement').addEventListener('click', () => {
+          $('prophet-announcement').classList.add('hidden');
         });
 
         // Özel Mesaj (DM) Kontrolleri
