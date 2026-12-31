@@ -640,6 +640,121 @@
     .chat-msg-text { font-size: 13.5px; word-break: break-word; }
     .mention-tag { color: var(--neon-blue); font-weight: 700; background: rgba(0, 230, 118, 0.12); padding: 1px 5px; border-radius: 5px; }
     .chat-msg-gif { margin-top: 6px; max-width: 215px; max-height: 165px; border-radius: 10px; display: block; }
+    .chat-game-card {
+      margin-top: 6px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 16, 11, 0.9));
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .chat-game-title {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      color: var(--neon-cyan);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .chat-game-result {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-main);
+      line-height: 1.4;
+    }
+    .chat-game-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .chat-game-dice-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .chat-dice-face {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 34px;
+      padding: 0 8px;
+      border-radius: 9px;
+      background: rgba(16, 185, 129, 0.22);
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      font-size: 17px;
+      font-weight: 800;
+      color: #ecfdf5;
+    }
+    .chat-game-choices {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+    .chat-game-btn {
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      background: rgba(16, 185, 129, 0.16);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+    .chat-game-btn:hover {
+      background: rgba(16, 185, 129, 0.34);
+      transform: translateY(-1px);
+    }
+    .chat-game-winner {
+      display: inline-block;
+      margin-top: 2px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.24);
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      color: #86efac;
+      font-size: 12px;
+      font-weight: 800;
+      width: fit-content;
+    }
+    .games-popover-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--neon-cyan);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .games-popover-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      margin-bottom: 10px;
+    }
+    .games-rps-box {
+      border-top: 1px solid var(--glass-border);
+      padding-top: 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .games-rps-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .games-popover-tip {
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
     .chat-msg-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
     .msg-react-pill {
       background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.36);
@@ -1273,10 +1388,36 @@
             </div>
           </div>
 
+          <div id="chat-games-picker" class="popover-panel glass hidden">
+            <div class="games-popover-title">
+              <span>🎮 Sohbet Mini Oyunları</span>
+              <span style="font-size:11px; color:var(--text-muted); font-weight:600;">Canlı Senkron</span>
+            </div>
+            <div class="games-popover-grid">
+              <button type="button" class="chat-game-btn" data-chat-game="dice1">🎲 Zar At (1-6)</button>
+              <button type="button" class="chat-game-btn" data-chat-game="dice2">🎲🎲 Çift Zar</button>
+              <button type="button" class="chat-game-btn" data-chat-game="coin">🪙 Yazı Tura</button>
+              <button type="button" class="chat-game-btn" data-chat-game="lucky">🎯 1-100 Şans</button>
+              <button type="button" class="chat-game-btn" data-chat-game="truth">💬 Doğruluk</button>
+              <button type="button" class="chat-game-btn" data-chat-game="dare">🔥 Cesaret</button>
+            </div>
+            <div class="games-rps-box">
+              <div style="font-size:12px; font-weight:700; color:var(--text-main);">⚔️ Taş-Kağıt-Makas Düellosu Başlat</div>
+              <div style="font-size:11px; color:var(--text-muted);">Hamleni gizlice seç, odadan biri kabul edince kazanan açıklansın!</div>
+              <div class="games-rps-row">
+                <button type="button" class="chat-game-btn" data-rps-start="rock">✊ Taş</button>
+                <button type="button" class="chat-game-btn" data-rps-start="paper">✋ Kağıt</button>
+                <button type="button" class="chat-game-btn" data-rps-start="scissors">✌️ Makas</button>
+              </div>
+            </div>
+            <div class="games-popover-tip">Kısayol: Sohbete <code>/zar</code>, <code>/yazitura</code>, <code>/sans</code> veya <code>/dc</code> yazabilirsin.</div>
+          </div>
+
           <form id="chat-form" class="chat-input-area">
             <div class="chat-tools">
               <button type="button" class="icon-btn" id="btn-toggle-emoji" title="Emoji Ekle">😊</button>
               <button type="button" class="icon-btn" id="btn-toggle-gif" title="GIF Paylaş">GIF</button>
+              <button type="button" class="icon-btn" id="btn-toggle-games" title="Mini Oyunlar (Zar, Taş-Kağıt-Makas)">🎮</button>
             </div>
             <input type="text" id="chat-input" placeholder="Mesaj yaz... (@kullanıcı etiketleyebilirsin)" autocomplete="off" maxlength="1000">
             <button type="submit" class="btn btn-primary btn-sm">Gönder</button>
@@ -2184,6 +2325,7 @@
           reply_to_username: m.reply_to_username || '',
           reply_to_preview: (m.reply_to_preview || '').slice(0, 60),
           reactions: m.reactions || {},
+          game: m.game || null,
           created_at: m.created_at || Date.now() / 1000,
         };
       }
@@ -2682,6 +2824,16 @@
           const target = (state.currentRoom.messages || []).find((m) => m.id === msg.message_id);
           if (target) {
             target.reactions = msg.reactions || {};
+            saveDB(state.db);
+            renderChatMessages();
+          }
+          return;
+        }
+
+        if (msg.type === 'game_rps_resolve' && msg.message_id && msg.game) {
+          const target = (state.currentRoom.messages || []).find((m) => m.id === msg.message_id);
+          if (target) {
+            target.game = msg.game;
             saveDB(state.db);
             renderChatMessages();
           }
@@ -3399,6 +3551,7 @@
           : '';
         const textHtml = m.content ? `<div class="chat-msg-text">${formatMessageText(m.content)}</div>` : '';
         const gifHtml = m.gif_url ? `<img class="chat-msg-gif" src="${escapeHtml(m.gif_url)}" alt="GIF" loading="lazy" />` : '';
+        const gameHtml = m.game ? renderGameCardHtml(m) : '';
         const reactions = m.reactions || {};
         const pills = Object.entries(reactions)
           .filter(([, arr]) => arr.length > 0)
@@ -3412,7 +3565,7 @@
               <span class="chat-msg-author">${escapeHtml(m.username)}</span>${(state.currentRoom && Array.isArray(state.currentRoom.prophet_ids) && state.currentRoom.prophet_ids.includes(m.user_id)) ? ' <span class="prophet-role-badge">✨ Peygamber</span>' : ''}
               <span class="chat-msg-time">${formatClock(m.created_at)}</span>
             </div>
-            ${replyHtml}${textHtml}${gifHtml}
+            ${replyHtml}${textHtml}${gifHtml}${gameHtml}
             <div class="chat-msg-actions">
               ${pills}
               <button type="button" class="msg-action-btn" data-reply-id="${m.id}">↩ Yanıtla</button>
@@ -3438,7 +3591,192 @@
             toggleMessageReaction(msgId, em);
           });
         });
+        wrap.querySelectorAll('[data-rps-accept]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            resolveRpsDuel(btn.dataset.rpsAccept, btn.dataset.choice, false);
+          });
+        });
+        wrap.querySelectorAll('[data-rps-bot]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const choices = ['rock', 'paper', 'scissors'];
+            const botPick = choices[Math.floor(Math.random() * choices.length)];
+            resolveRpsDuel(btn.dataset.rpsBot, botPick, true);
+          });
+        });
         return wrap;
+      }
+
+      const RPS_LABELS = { rock: '✊ Taş', paper: '✋ Kağıt', scissors: '✌️ Makas' };
+      const DICE_ICONS = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+      const TRUTH_PROMPTS = [
+        'Şu ana kadar en çok ağladığın film hangisiydi?',
+        'Herkesin sevdiği ama senin hiç sevmediğin popüler bir film var mı?',
+        'Bu odadaki biriyle ıssız bir adaya düşsen kimi seçerdin?',
+        'Gece gizlice yediğin en tuhaf atıştırmalık ne?',
+        'En utandığın sinema salonu veya dizi izleme anın nedir?',
+        'Bir film karakterinin yerine geçebilsen kim olurdun?',
+        'Son zamanlarda en çok güldüğün sahne veya olay neydi?',
+        'Telefonda en son kime mesaj attın?'
+      ];
+      const DARE_PROMPTS = [
+        'Sohbete 3 farklı emojiyle şu anki ruh halini anlat!',
+        'Bir sonraki 2 mesajını sadece BÜYÜK HARFLE yaz!',
+        'Ekrana üst üste 3 kez 🔥 tepkisi gönder!',
+        'En sevdiğin filmin adını harf harf boşluklu yaz (ör: M A T R I X)!',
+        'Odadaki birini @etiketleyip ona film yıldızı lakabı tak!',
+        'Sohbetteki son mesaja rastgele bir tepki bırak!',
+        '10 saniye içinde sohbete bir film repliği yaz!',
+        'Kendine 1 tur boyunca yeni bir takma ad koy (✏️ Adını Değiştir)!'
+      ];
+
+      function renderGameCardHtml(m) {
+        const g = m.game;
+        if (!g) return '';
+        if (g.kind === 'dice') {
+          const vals = Array.isArray(g.values) ? g.values : [1];
+          const total = vals.reduce((a, b) => a + b, 0);
+          const faces = vals.map((v) => `<span class="chat-dice-face">${DICE_ICONS[v] || '🎲'} ${v}</span>`).join('');
+          const note = vals.length === 2 && vals[0] === vals[1]
+            ? `Çift geldi! Toplam: ${total} 🔥`
+            : (vals.length === 2 ? `Toplam: ${total}` : (total === 6 ? 'En yüksek zar! 🔥' : (total === 1 ? 'Yek geldi! 😅' : '')));
+          return `<div class="chat-game-card">
+            <div class="chat-game-title"><span>🎲 ${vals.length === 2 ? 'Çift Zar Atışı' : 'Zar Atışı'}</span></div>
+            <div class="chat-game-dice-row">${faces}</div>
+            ${note ? `<div class="chat-game-sub">${escapeHtml(note)}</div>` : ''}
+          </div>`;
+        }
+        if (g.kind === 'coin') {
+          return `<div class="chat-game-card">
+            <div class="chat-game-title"><span>🪙 Yazı Tura</span></div>
+            <div class="chat-game-result">${g.result === 'YAZI' ? '🟡 YAZI geldi!' : '⚪ TURA geldi!'}</div>
+          </div>`;
+        }
+        if (g.kind === 'lucky') {
+          const badge = g.value >= 90 ? 'Efsane şans! 🌟' : (g.value <= 10 ? 'Şanssız gün 😅' : '1-100 arası rastgele sayı');
+          return `<div class="chat-game-card">
+            <div class="chat-game-title"><span>🎯 Şans Sayısı</span></div>
+            <div class="chat-game-dice-row"><span class="chat-dice-face">${Number(g.value) || 0}</span><span class="chat-game-sub">${escapeHtml(badge)}</span></div>
+          </div>`;
+        }
+        if (g.kind === 'truth' || g.kind === 'dare') {
+          const isTruth = g.kind === 'truth';
+          return `<div class="chat-game-card">
+            <div class="chat-game-title"><span>${isTruth ? '💬 Doğruluk Kartı' : '🔥 Cesaret Kartı'}</span></div>
+            <div class="chat-game-result">${escapeHtml(g.prompt || '')}</div>
+          </div>`;
+        }
+        if (g.kind === 'rps') {
+          if (g.status === 'open') {
+            const isSelf = state.user && state.user.id === g.p1_id;
+            const actions = isSelf
+              ? `<div class="chat-game-sub">⏳ Hamlen gizli tutuldu. Odadan birinin kabul etmesi bekleniyor...</div>
+                 <div class="chat-game-choices"><button type="button" class="chat-game-btn" data-rps-bot="${m.id}">🤖 Bota Karşı Bitir</button></div>`
+              : `<div class="chat-game-sub">${escapeHtml(g.p1_name || 'Oyuncu')} gizli hamlesini seçti! Kabul etmek için hamleni seç:</div>
+                 <div class="chat-game-choices">
+                   <button type="button" class="chat-game-btn" data-rps-accept="${m.id}" data-choice="rock">✊ Taş</button>
+                   <button type="button" class="chat-game-btn" data-rps-accept="${m.id}" data-choice="paper">✋ Kağıt</button>
+                   <button type="button" class="chat-game-btn" data-rps-accept="${m.id}" data-choice="scissors">✌️ Makas</button>
+                 </div>`;
+            return `<div class="chat-game-card">
+              <div class="chat-game-title"><span>⚔️ Taş-Kağıt-Makas Düellosu</span><span>AÇIK</span></div>
+              ${actions}
+            </div>`;
+          }
+          const p1Text = `${escapeHtml(g.p1_name || 'Oyuncu 1')} (${RPS_LABELS[g.p1_choice] || '?'})`;
+          const p2Text = `${escapeHtml(g.p2_name || 'Oyuncu 2')} (${RPS_LABELS[g.p2_choice] || '?'})`;
+          const winText = g.winner === 'draw'
+            ? '🤝 Berabere!'
+            : `🏆 Kazanan: ${escapeHtml(g.winner === 'p1' ? g.p1_name : g.p2_name)}!`;
+          return `<div class="chat-game-card">
+            <div class="chat-game-title"><span>⚔️ Taş-Kağıt-Makas Sonucu</span><span>BİTTİ</span></div>
+            <div class="chat-game-result">${p1Text} <span style="color:var(--text-muted)">vs</span> ${p2Text}</div>
+            <div class="chat-game-winner">${winText}</div>
+          </div>`;
+        }
+        return '';
+      }
+
+      function sendGameMessage(gameObj) {
+        if (!state.currentRoom || !state.user || !gameObj) return;
+        const msg = {
+          id: uid('msg'),
+          user_id: state.user.id,
+          username: state.user.username,
+          avatar_url: state.user.avatar_url,
+          content: '',
+          gif_url: '',
+          game: gameObj,
+          reply_to_id: null,
+          reply_to_username: '',
+          reply_to_preview: '',
+          reactions: {},
+          created_at: Date.now() / 1000,
+        };
+        state.currentRoom.messages = state.currentRoom.messages || [];
+        state.currentRoom.messages.push(msg);
+        saveDB(state.db);
+        appendChatMessage(msg);
+        broadcastRoomEvent({ type: 'chat_message', message: msg }, true);
+      }
+
+      function playQuickChatGame(gameType) {
+        if (!state.currentRoom || !state.user) return;
+        if (gameType === 'dice1') {
+          sendGameMessage({ kind: 'dice', values: [Math.floor(Math.random() * 6) + 1] });
+        } else if (gameType === 'dice2') {
+          sendGameMessage({ kind: 'dice', values: [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1] });
+        } else if (gameType === 'coin') {
+          sendGameMessage({ kind: 'coin', result: Math.random() < 0.5 ? 'YAZI' : 'TURA' });
+        } else if (gameType === 'lucky') {
+          sendGameMessage({ kind: 'lucky', value: Math.floor(Math.random() * 100) + 1 });
+        } else if (gameType === 'truth') {
+          const prompt = TRUTH_PROMPTS[Math.floor(Math.random() * TRUTH_PROMPTS.length)];
+          sendGameMessage({ kind: 'truth', prompt });
+        } else if (gameType === 'dare') {
+          const prompt = DARE_PROMPTS[Math.floor(Math.random() * DARE_PROMPTS.length)];
+          sendGameMessage({ kind: 'dare', prompt });
+        }
+      }
+
+      function startRpsDuel(choice) {
+        if (!state.currentRoom || !state.user) return;
+        if (!['rock', 'paper', 'scissors'].includes(choice)) return;
+        sendGameMessage({
+          kind: 'rps',
+          status: 'open',
+          p1_id: state.user.id,
+          p1_name: state.user.username,
+          p1_choice: choice,
+          p2_id: '',
+          p2_name: '',
+          p2_choice: '',
+          winner: '',
+        });
+      }
+
+      function resolveRpsDuel(msgId, p2Choice, vsBot) {
+        if (!state.currentRoom || !state.user) return;
+        const m = (state.currentRoom.messages || []).find((x) => x.id === msgId);
+        if (!m || !m.game || m.game.kind !== 'rps' || m.game.status !== 'open') return;
+        const p1 = m.game.p1_choice;
+        let winner = 'draw';
+        if (p1 !== p2Choice) {
+          const p1Wins = (p1 === 'rock' && p2Choice === 'scissors')
+            || (p1 === 'scissors' && p2Choice === 'paper')
+            || (p1 === 'paper' && p2Choice === 'rock');
+          winner = p1Wins ? 'p1' : 'p2';
+        }
+        m.game = {
+          ...m.game,
+          status: 'done',
+          p2_id: vsBot ? 'bot' : state.user.id,
+          p2_name: vsBot ? '🤖 Sinema Botu' : state.user.username,
+          p2_choice: p2Choice,
+          winner,
+        };
+        saveDB(state.db);
+        renderChatMessages();
+        broadcastRoomEvent({ type: 'game_rps_resolve', message_id: msgId, game: m.game }, true);
       }
 
       function sendChatMessage(content, gifUrl) {
@@ -3526,6 +3864,7 @@
           $('chat-reply-bar').classList.add('hidden');
           $('emoji-picker').classList.add('hidden');
           $('gif-picker').classList.add('hidden');
+          if ($('chat-games-picker')) $('chat-games-picker').classList.add('hidden');
           $('mention-dropdown').classList.add('hidden');
           if (state.activeDmUserId && state.dmThreads[state.activeDmUserId]) {
             renderDmThread();
@@ -4264,7 +4603,25 @@
         $('chat-form').addEventListener('submit', (e) => {
           e.preventDefault();
           const input = $('chat-input');
-          sendChatMessage(input.value, '');
+          const raw = input.value.trim();
+          const lower = raw.toLowerCase();
+          if (lower === '/zar') {
+            playQuickChatGame('dice1');
+          } else if (lower === '/zar2' || lower === '/ciftzar') {
+            playQuickChatGame('dice2');
+          } else if (lower === '/yazitura' || lower === '/para') {
+            playQuickChatGame('coin');
+          } else if (lower === '/sans' || lower === '/şans') {
+            playQuickChatGame('lucky');
+          } else if (lower === '/dogruluk' || lower === '/doğruluk') {
+            playQuickChatGame('truth');
+          } else if (lower === '/cesaret') {
+            playQuickChatGame('dare');
+          } else if (lower === '/dc') {
+            playQuickChatGame(Math.random() < 0.5 ? 'truth' : 'dare');
+          } else {
+            sendChatMessage(raw, '');
+          }
           input.value = '';
           $('mention-dropdown').classList.add('hidden');
         });
@@ -4295,12 +4652,31 @@
         });
         $('btn-toggle-emoji').addEventListener('click', () => {
           $('gif-picker').classList.add('hidden');
+          $('chat-games-picker').classList.add('hidden');
           $('emoji-picker').classList.toggle('hidden');
         });
         $('btn-toggle-gif').addEventListener('click', () => {
           $('emoji-picker').classList.add('hidden');
+          $('chat-games-picker').classList.add('hidden');
           const open = $('gif-picker').classList.toggle('hidden') === false;
           if (open) renderGifGrid('');
+        });
+        $('btn-toggle-games').addEventListener('click', () => {
+          $('emoji-picker').classList.add('hidden');
+          $('gif-picker').classList.add('hidden');
+          $('chat-games-picker').classList.toggle('hidden');
+        });
+        $('chat-games-picker').querySelectorAll('[data-chat-game]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            playQuickChatGame(btn.dataset.chatGame);
+            $('chat-games-picker').classList.add('hidden');
+          });
+        });
+        $('chat-games-picker').querySelectorAll('[data-rps-start]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            startRpsDuel(btn.dataset.rpsStart);
+            $('chat-games-picker').classList.add('hidden');
+          });
         });
         $('gif-search-input').addEventListener('input', (e) => renderGifGrid(e.target.value));
         $('gif-custom-send').addEventListener('click', () => {
