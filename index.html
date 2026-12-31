@@ -3,7 +3,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="google-site-verification" content="ha45rDZ0te_JqM8RuloxTxn2rjF_iFy45_bhhoRrnKY" />
   <title>ŞAFKAFİLM – Birlikte İzle</title>
   <style>
     :root {
@@ -943,6 +942,23 @@
       cursor: pointer;
       animation: prophetPop 0.35s ease;
     }
+    .room-card-delete-btn {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      z-index: 5;
+      background: rgba(239, 68, 68, 0.88);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .room-card-delete-btn:hover { background: #dc2626; transform: scale(1.05); }
     .prophet-announcement-kicker {
       font-size: 11px;
       font-weight: 800;
@@ -1087,7 +1103,7 @@
 
       <div class="video-loader-bar glass" id="video-loader-bar">
         <form id="video-url-form" class="video-url-form">
-          <input type="text" id="video-url-input" placeholder="YouTube, Vimeo, Dailymotion veya doğrudan .mp4 / .webm video bağlantısı yapıştırın..." autocomplete="off">
+          <input type="text" id="video-url-input" placeholder="YouTube, .mp4/.m3u8, Vimeo, Dailymotion, Archive.org, OK.ru, Twitch, Kick, Google Drive veya embed linki..." autocomplete="off">
           <button class="btn btn-primary" type="submit">▶ Videoyu Aç</button>
         </form>
         <div class="quick-samples">
@@ -1417,6 +1433,7 @@
 
   <!-- Gerçek Zamanlı Cihazlar Arası WebRTC P2P (PeerJS) & YouTube IFrame API -->
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s);" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" crossorigin="anonymous"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     (function () {
@@ -1598,6 +1615,18 @@
           }
         }
 
+        // HLS Canlı / Video Akışı (.m3u8)
+        if (/\.m3u8$/i.test(path) || /\.m3u8(\?|$)/i.test(url)) {
+          const fname = path.split('/').pop() || 'HLS Yayını';
+          return {
+            supported: true,
+            video_type: 'hls',
+            video_url: url,
+            video_id: fname,
+            video_title: (customTitle || '').trim() || `HLS Akışı (${fname})`,
+          };
+        }
+
         // Doğrudan video dosyası
         if (/\.(mp4|webm|ogg|ogv|m4v)$/i.test(path)) {
           const fname = path.split('/').pop() || 'Doğrudan Video';
@@ -1610,9 +1639,101 @@
           };
         }
 
+        // Internet Archive
+        if (host === 'archive.org') {
+          const m = path.match(/^\/(?:details|embed)\/([^/?#]+)/);
+          if (m) {
+            return {
+              supported: true,
+              video_type: 'embed',
+              video_url: `https://archive.org/embed/${encodeURIComponent(m[1])}`,
+              video_id: m[1],
+              video_title: (customTitle || '').trim() || `Archive.org (${m[1]})`,
+            };
+          }
+        }
+
+        // OK.ru
+        if (host === 'ok.ru' || host === 'odnoklassniki.ru') {
+          const m = path.match(/^\/(?:video|videoembed)\/(\d+)/);
+          if (m) {
+            return {
+              supported: true,
+              video_type: 'embed',
+              video_url: `https://ok.ru/videoembed/${m[1]}`,
+              video_id: m[1],
+              video_title: (customTitle || '').trim() || `OK.ru Video (${m[1]})`,
+            };
+          }
+        }
+
+        // Google Drive (herkese açık video)
+        if (host === 'drive.google.com') {
+          const m = path.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+          if (m) {
+            return {
+              supported: true,
+              video_type: 'embed',
+              video_url: `https://drive.google.com/file/d/${m[1]}/preview`,
+              video_id: m[1],
+              video_title: (customTitle || '').trim() || 'Google Drive Videosu',
+            };
+          }
+        }
+
+        // Twitch
+        if (host === 'twitch.tv' || host === 'm.twitch.tv') {
+          const parentHost = window.location.hostname || 'localhost';
+          const vMatch = path.match(/^\/videos\/(\d+)/);
+          const cMatch = path.match(/^\/([a-zA-Z0-9_]+)\/?$/);
+          if (vMatch) {
+            return {
+              supported: true,
+              video_type: 'embed',
+              video_url: `https://player.twitch.tv/?video=${vMatch[1]}&parent=${encodeURIComponent(parentHost)}&autoplay=true`,
+              video_id: vMatch[1],
+              video_title: (customTitle || '').trim() || `Twitch VOD (${vMatch[1]})`,
+            };
+          }
+          if (cMatch) {
+            return {
+              supported: true,
+              video_type: 'embed',
+              video_url: `https://player.twitch.tv/?channel=${encodeURIComponent(cMatch[1])}&parent=${encodeURIComponent(parentHost)}&autoplay=true`,
+              video_id: cMatch[1],
+              video_title: (customTitle || '').trim() || `Twitch (${cMatch[1]})`,
+            };
+          }
+        }
+
+        // Kick
+        if (host === 'kick.com') {
+          const cMatch = path.match(/^\/([a-zA-Z0-9_-]+)\/?$/);
+          if (cMatch) {
+            return {
+              supported: true,
+              video_type: 'embed',
+              video_url: `https://player.kick.com/${encodeURIComponent(cMatch[1])}`,
+              video_id: cMatch[1],
+              video_title: (customTitle || '').trim() || `Kick (${cMatch[1]})`,
+            };
+          }
+        }
+
+        // Genel Embed Modu (DRM dışı gömülmeye izin veren https:// siteleri)
+        if (parsed.protocol === 'https:') {
+          return {
+            supported: true,
+            video_type: 'embed',
+            video_url: url,
+            video_id: host,
+            video_title: (customTitle || '').trim() || `${host} (Harici Site)`,
+          };
+        }
+
         return {
           supported: false,
-          warning: 'Bu bağlantı desteklenmiyor. YouTube, Vimeo, Dailymotion bağlantıları veya doğrudan .mp4 / .webm / .ogg video bağlantıları yapıştırabilirsiniz.',
+          warning: 'Lütfen geçerli bir https:// video veya site bağlantısı yapıştırın.',
         };
       }
 
@@ -1779,6 +1900,7 @@
         participants: [],
         replyTo: null,
         ytPlayer: null,
+        hlsInstance: null,
         pendingPlayback: null,
         isApplyingRemoteSync: false,
         lastPlayback: null,
@@ -1801,6 +1923,7 @@
         chatMode: 'room',
         activeDmUserId: null,
         dmThreads: {},
+        pendingDeleteRoomId: null,
       };
 
       /* ---------- UI Yardımcıları ---------- */
@@ -1951,6 +2074,13 @@
         grid.querySelectorAll('.room-card').forEach((card) => {
           card.addEventListener('click', () => openRoom(card.dataset.slug));
         });
+        grid.querySelectorAll('[data-delete-room-id]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            state.pendingDeleteRoomId = btn.dataset.deleteRoomId;
+            openModal('confirm-delete-modal');
+          });
+        });
       }
 
       function renderRoomCardHtml(r) {
@@ -1966,6 +2096,9 @@
                 ${liveBadge}
                 <span class="badge">👥 ${r.online_count || 1} İzleyici</span>
               </div>
+              ${(state.user && r.host_id === state.user.id) || !['bilim-kurgu-gecesi', 'gece-sinemasi-youtube', 'animasyon-keyfi'].includes(r.slug)
+                ? `<button type="button" class="room-card-delete-btn" data-delete-room-id="${escapeHtml(r.id)}" title="Bu odayı sil">🗑️ Sil</button>`
+                : ''}
             </div>
             <div class="room-card-body">
               <h3>${escapeHtml(r.name)}</h3>
@@ -2521,7 +2654,17 @@
       }
 
       /* ---------- İzleme Odası Açma & Yönetimi ---------- */
-      function openRoom(slug, displayName, asCreator) {
+      function openRoom(slug, displayName, asCreator, fromUrl) {
+        if (state.currentRoom) {
+          teardownRoomRealtime();
+          stopRoomTimers();
+          stopAllPlayers();
+          state.lastPlayback = null;
+          state.chatMode = 'room';
+          state.activeDmUserId = null;
+          state.dmThreads = {};
+          if ($('dm-panel')) switchChatMode('room');
+        }
         const user = ensureSessionOrGuest();
         let room = state.db.rooms.find((r) => r.slug === slug);
 
@@ -2571,6 +2714,10 @@
         try {
           const url = new URL(window.location.href);
           url.searchParams.set('room', room.slug);
+          if (!fromUrl) {
+            url.searchParams.delete('v');
+            url.searchParams.delete('b');
+          }
           window.history.replaceState({}, '', url.toString());
         } catch (_) {}
 
@@ -2580,7 +2727,7 @@
         $('video-warning-banner').classList.add('hidden');
         $('video-url-input').value = room.playback?.video_url || '';
 
-        const vParam = new URLSearchParams(window.location.search).get('v');
+        const vParam = fromUrl ? new URLSearchParams(window.location.search).get('v') : null;
         if (vParam && (!room.playback || room.playback.video_type === 'none')) {
           const parsedV = parseVideoUrl(vParam);
           if (parsedV.supported) {
@@ -2615,6 +2762,8 @@
         try {
           const url = new URL(window.location.href);
           url.searchParams.delete('room');
+          url.searchParams.delete('v');
+          url.searchParams.delete('b');
           window.history.replaceState({}, '', url.toString());
         } catch (_) {}
       }
@@ -2704,6 +2853,10 @@
       };
 
       function stopAllPlayers() {
+        if (state.hlsInstance) {
+          try { state.hlsInstance.destroy(); } catch (_) {}
+          state.hlsInstance = null;
+        }
         const html5 = $('html5-player');
         html5.pause();
         html5.removeAttribute('src');
@@ -2723,7 +2876,7 @@
       function getActiveMediaTime() {
         const pb = state.lastPlayback;
         if (!pb) return 0;
-        if (pb.video_type === 'direct') return $('html5-player').currentTime || 0;
+        if (pb.video_type === 'direct' || pb.video_type === 'hls') return $('html5-player').currentTime || 0;
         if (pb.video_type === 'youtube' && state.ytPlayer && typeof state.ytPlayer.getCurrentTime === 'function') {
           return state.ytPlayer.getCurrentTime() || 0;
         }
@@ -2733,7 +2886,7 @@
       function getActiveMediaDuration() {
         const pb = state.lastPlayback;
         if (!pb) return 0;
-        if (pb.video_type === 'direct') {
+        if (pb.video_type === 'direct' || pb.video_type === 'hls') {
           const d = $('html5-player').duration;
           return Number.isFinite(d) ? d : 0;
         }
@@ -2762,7 +2915,7 @@
 
         $('video-empty-state').classList.add('hidden');
 
-        if (playback.video_type === 'direct') {
+        if (playback.video_type === 'direct' || playback.video_type === 'hls') {
           const html5 = $('html5-player');
           $('yt-player-wrapper').classList.add('hidden');
           $('embed-player').classList.add('hidden');
@@ -2772,8 +2925,26 @@
             if (state.ytPlayer && typeof state.ytPlayer.pauseVideo === 'function') {
               try { state.ytPlayer.pauseVideo(); } catch (_) {}
             }
-            html5.src = playback.video_url;
-            html5.load();
+            if (state.hlsInstance) {
+              try { state.hlsInstance.destroy(); } catch (_) {}
+              state.hlsInstance = null;
+            }
+            if (playback.video_type === 'hls' && window.Hls && window.Hls.isSupported()) {
+              const hls = new window.Hls({ enableWorker: true, lowLatencyMode: true });
+              hls.loadSource(playback.video_url);
+              hls.attachMedia(html5);
+              hls.on(window.Hls.Events.ERROR, (_, data) => {
+                if (data && data.fatal) {
+                  const banner = $('video-warning-banner');
+                  banner.textContent = '⚠️ Bu .m3u8 (HLS) akışı yüklenemedi veya kaynak CORS/erişim izni vermiyor.';
+                  banner.classList.remove('hidden');
+                }
+              });
+              state.hlsInstance = hls;
+            } else {
+              html5.src = playback.video_url;
+              html5.load();
+            }
           }
 
           const doSync = () => {
@@ -2893,14 +3064,21 @@
             else state.ytPlayer.pauseVideo && state.ytPlayer.pauseVideo();
             setTimeout(() => { state.isApplyingRemoteSync = false; }, 450);
           }
-        } else if (playback.video_type === 'vimeo' || playback.video_type === 'dailymotion') {
+        } else if (playback.video_type === 'vimeo' || playback.video_type === 'dailymotion' || playback.video_type === 'embed') {
           stopAllPlayers();
           const embed = $('embed-player');
           embed.classList.remove('hidden');
           if (videoChanged) {
-            embed.src = playback.video_type === 'vimeo'
-              ? `https://player.vimeo.com/video/${playback.video_id}?autoplay=${playback.is_playing ? 1 : 0}`
-              : `https://www.dailymotion.com/embed/video/${playback.video_id}?autoplay=${playback.is_playing ? 1 : 0}`;
+            if (playback.video_type === 'vimeo') {
+              embed.src = `https://player.vimeo.com/video/${playback.video_id}?autoplay=${playback.is_playing ? 1 : 0}`;
+            } else if (playback.video_type === 'dailymotion') {
+              embed.src = `https://www.dailymotion.com/embed/video/${playback.video_id}?autoplay=${playback.is_playing ? 1 : 0}`;
+            } else {
+              embed.src = playback.video_url;
+              const banner = $('video-warning-banner');
+              banner.innerHTML = `ℹ️ Harici site gömme modunda açıldı. Site güvenliği gömmeyi engelliyorsa video siyah kalabilir; bu durumda doğrudan siteyi açabilirsin. <a href="${escapeHtml(playback.video_url)}" target="_blank" rel="noopener noreferrer" style="color:#6ee7b7;font-weight:700;margin-left:8px;">Yeni Sekmede Aç ↗</a>`;
+              banner.classList.remove('hidden');
+            }
           }
           state.isApplyingRemoteSync = false;
         }
@@ -3856,18 +4034,30 @@
           closeModal('edit-room-modal');
           showToast('Oda ayarları güncellendi.');
         });
-        $('room-delete-btn').addEventListener('click', () => openModal('confirm-delete-modal'));
+        $('room-delete-btn').addEventListener('click', () => {
+          state.pendingDeleteRoomId = state.currentRoom ? state.currentRoom.id : null;
+          openModal('confirm-delete-modal');
+        });
         $('confirm-delete-room-btn').addEventListener('click', () => {
-          if (!state.currentRoom) return;
-          const rid = state.currentRoom.id;
-          broadcastRoomEvent({ type: 'room_closed' });
+          const rid = state.pendingDeleteRoomId || (state.currentRoom ? state.currentRoom.id : null);
+          state.pendingDeleteRoomId = null;
+          if (!rid) {
+            closeModal('confirm-delete-modal');
+            return;
+          }
+          const isCurrent = !!(state.currentRoom && state.currentRoom.id === rid);
+          if (isCurrent) {
+            broadcastRoomEvent({ type: 'room_closed' });
+          }
           state.db.rooms = state.db.rooms.filter((r) => r.id !== rid);
           saveDB(state.db);
           closeModal('confirm-delete-modal');
-          leaveCurrentRoom();
-          switchView('explore');
+          if (isCurrent) {
+            leaveCurrentRoom();
+            switchView('explore');
+          }
           renderExploreRooms();
-          showToast('Oda kapatıldı.');
+          showToast('🗑️ Oda kalıcı olarak silindi.');
         });
 
         // Video yükleme & örnekler
@@ -3888,7 +4078,7 @@
           livePb.is_playing = true;
           applyPlaybackState(livePb, true);
           const html5 = $('html5-player');
-          if (livePb.video_type === 'direct' && html5) {
+          if ((livePb.video_type === 'direct' || livePb.video_type === 'hls') && html5) {
             html5.muted = false;
             $('btn-mute').textContent = '🔊';
             html5.play().catch(() => {});
@@ -4059,7 +4249,7 @@
         const params = new URLSearchParams(window.location.search);
         const roomSlug = params.get('room');
         if (roomSlug) {
-          openRoom(roomSlug);
+          openRoom(roomSlug, undefined, false, true);
         } else {
           switchView('explore');
           renderExploreRooms();
