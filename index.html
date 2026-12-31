@@ -2651,6 +2651,13 @@
           if (isCurrentUserHost() && state.currentRoom.is_creator_owned) {
             return;
           }
+          const snapTs = Number(msg.updated_at || (msg.playback && msg.playback.updated_at * 1000) || 0);
+          if (snapTs > 0 && state.lastSnapshotTs > 0 && snapTs < state.lastSnapshotTs) {
+            return;
+          }
+          if (snapTs > (state.lastSnapshotTs || 0)) {
+            state.lastSnapshotTs = snapTs;
+          }
           const incomingRoom = msg.room || {};
           if (incomingRoom.session_id && state.currentRoom.session_id !== incomingRoom.session_id) {
             state.currentRoom.session_id = incomingRoom.session_id;
@@ -2769,6 +2776,7 @@
 
         if (msg.type === 'sync_state' && msg.playback) {
           if (state.currentRoom.god_mode && state.currentRoom.host_id && msg._sender && msg._sender !== state.currentRoom.host_id) return;
+          state.lastSnapshotTs = Math.max(state.lastSnapshotTs || 0, Date.now());
           const livePb = computeLivePlayback(msg.playback);
           state.currentRoom.playback = livePb;
           saveDB(state.db);
@@ -2782,6 +2790,7 @@
 
         if (msg.type === 'video_changed' && msg.playback) {
           if (state.currentRoom.god_mode && state.currentRoom.host_id && msg._sender && msg._sender !== state.currentRoom.host_id) return;
+          state.lastSnapshotTs = Math.max(state.lastSnapshotTs || 0, Date.now());
           const livePb = computeLivePlayback(msg.playback);
           state.currentRoom.playback = livePb;
           saveDB(state.db);
@@ -2906,6 +2915,7 @@
 
         room.total_views = (room.total_views || 0) + 1;
         state.currentRoom = room;
+        state.lastSnapshotTs = 0;
         state.replyTo = null;
         state.participants = [
           {
@@ -3045,8 +3055,15 @@
         stopRoomTimers();
         state.uiTimer = setInterval(updatePlayerProgressUI, 500);
         state.syncTimer = setInterval(() => {
-          if (state.mqttConnected && state.currentRoom && state.currentRoom.host_id !== state.user?.id) {
-            broadcastRoomEvent({ type: 'sync_request' }, false);
+          if (!state.mqttConnected || !state.currentRoom) return;
+          if (isCurrentUserHost()) {
+            publishRetainedRoomState();
+          } else {
+            if (!state.currentRoom.playback || state.currentRoom.playback.video_type === 'none') {
+              broadcastRoomEvent({ type: 'request_snapshot' }, false);
+            } else {
+              broadcastRoomEvent({ type: 'sync_request' }, false);
+            }
           }
         }, 8000);
       }
@@ -3357,7 +3374,8 @@
         try {
           const u = new URL(window.location.href);
           u.searchParams.set('room', state.currentRoom.slug);
-          u.searchParams.set('v', parsed.video_url);
+          u.searchParams.delete('v');
+          u.searchParams.delete('b');
           window.history.replaceState({}, '', u.toString());
         } catch (_) {}
         saveDB(state.db);
@@ -4323,7 +4341,7 @@
             id: uid('rm'),
             session_id: uid('sess'),
             is_creator_owned: true,
-            slug: slugify(name),
+            slug: slugify(name) + '-' + Math.random().toString(36).slice(2, 6),
             name,
             description: desc,
             cover_url: cover,
@@ -4385,12 +4403,10 @@
         $('room-back-btn').addEventListener('click', () => { switchView('explore'); renderExploreRooms(); });
         $('room-copy-link-btn').addEventListener('click', () => {
           if (!state.currentRoom) return;
+          if (isCurrentUserHost()) publishRetainedRoomState();
           const base = window.location.href.split('?')[0];
-          const vUrl = state.currentRoom.playback?.video_url || '';
-          const shareUrl = vUrl
-            ? `${base}?room=${encodeURIComponent(state.currentRoom.slug)}&v=${encodeURIComponent(vUrl)}`
-            : `${base}?room=${encodeURIComponent(state.currentRoom.slug)}`;
-          copyTextSafe(shareUrl).then(() => showToast('Oda ve video bağlantısı kopyalandı!'));
+          const shareUrl = `${base}?room=${encodeURIComponent(state.currentRoom.slug)}`;
+          copyTextSafe(shareUrl).then(() => showToast('Canlı oda bağlantısı kopyalandı!'));
         });
         $('room-sync-mode-badge').style.cursor = 'pointer';
         $('room-sync-mode-badge').title = 'Senkron durumunu kontrol et veya yeniden bağlan';
