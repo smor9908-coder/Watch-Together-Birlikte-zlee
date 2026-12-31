@@ -942,6 +942,25 @@
       cursor: pointer;
       animation: prophetPop 0.35s ease;
     }
+    .unmute-overlay-btn {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      background: linear-gradient(135deg, rgba(5, 150, 105, 0.96), rgba(16, 185, 129, 0.96));
+      color: #ffffff;
+      border: 1.5px solid rgba(110, 231, 183, 0.85);
+      border-radius: 999px;
+      padding: 10px 20px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 22px rgba(0, 230, 118, 0.42);
+      white-space: nowrap;
+      transition: transform 0.15s ease;
+    }
+    .unmute-overlay-btn:hover { transform: translateX(-50%) scale(1.04); }
     .room-card-delete-btn {
       position: absolute;
       bottom: 10px;
@@ -1132,6 +1151,7 @@
 
             <div id="god-mode-player-shield" class="god-mode-player-shield hidden" title="Tanrı Modu aktif — video kontrolü yalnızca oda kurucusunda"></div>
             <div id="reaction-overlay" class="reaction-overlay"></div>
+            <button type="button" id="unmute-overlay-btn" class="unmute-overlay-btn hidden">🔊 Sesi Aç (Canlı Oynatılıyor)</button>
             <div id="sync-toast" class="sync-toast hidden"></div>
           </div>
 
@@ -2177,7 +2197,17 @@
             god_mode: !!r.god_mode,
             prophet_ids: Array.isArray(r.prophet_ids) ? r.prophet_ids : [],
           },
-          playback: computeLivePlayback(r.playback),
+          playback: (() => {
+            const live = computeLivePlayback(r.playback);
+            if (isCurrentUserHost() && live && live.video_type !== 'none') {
+              const realTime = getActiveMediaTime();
+              if (Number.isFinite(realTime) && realTime > 0) {
+                live.current_time = Number(realTime.toFixed(2));
+                live.updated_at = Date.now() / 1000;
+              }
+            }
+            return live;
+          })(),
           messages: (r.messages || []).slice(-20).map(compactMessage),
         };
       }
@@ -2493,17 +2523,12 @@
             const fromHost = !state.currentRoom.host_id || !msg._sender || msg._sender === state.currentRoom.host_id || msg._sender === incomingRoom.host_id;
             const hostHasActiveVideo = isCurrentUserHost() && curPb && curPb.video_type !== 'none';
             if (!hostHasActiveVideo && fromHost) {
-              const incomingTs = msg.playback.video_changed_at || msg.playback.updated_at || 0;
-              const currentTs = (curPb && (curPb.video_changed_at || curPb.updated_at)) || 0;
-              const isNewerOrEmpty = !curPb || curPb.video_type === 'none' || incomingTs >= currentTs - 1;
-              if (isNewerOrEmpty) {
-                const livePb = computeLivePlayback(msg.playback);
-                const shouldApply = !curPb || curPb.video_type === 'none' || curPb.video_url !== livePb.video_url || Math.abs((curPb.current_time || 0) - livePb.current_time) > 2;
-                if (shouldApply) {
-                  state.currentRoom.playback = livePb;
-                  $('video-url-input').value = livePb.video_url || '';
-                  applyPlaybackState(livePb, true);
-                }
+              const livePb = computeLivePlayback(msg.playback);
+              const shouldApply = !curPb || curPb.video_type === 'none' || curPb.video_url !== livePb.video_url || Math.abs((curPb.current_time || 0) - livePb.current_time) > 1.8 || curPb.is_playing !== livePb.is_playing;
+              if (shouldApply) {
+                state.currentRoom.playback = livePb;
+                $('video-url-input').value = livePb.video_url || '';
+                applyPlaybackState(livePb, true);
               }
             }
           }
@@ -2727,6 +2752,10 @@
         $('video-warning-banner').classList.add('hidden');
         $('video-url-input').value = room.playback?.video_url || '';
 
+        if (fromUrl && room.host_id !== user.id) {
+          room.playback = { video_url: '', video_type: 'none', video_id: '', video_title: '', is_playing: false, current_time: 0, updated_at: 0, video_changed_at: 0 };
+          $('video-url-input').value = '';
+        }
         const vParam = fromUrl ? new URLSearchParams(window.location.search).get('v') : null;
         if (vParam && (!room.playback || room.playback.video_type === 'none')) {
           const parsedV = parseVideoUrl(vParam);
@@ -2738,10 +2767,10 @@
               video_title: parsedV.video_title,
               is_playing: true,
               current_time: 0,
-              updated_at: Date.now() / 1000,
+              updated_at: 0,
+              video_changed_at: 0,
             };
             $('video-url-input').value = parsedV.video_url;
-            saveDB(state.db);
           }
         }
         applyPlaybackState(computeLivePlayback(room.playback), true);
@@ -2867,6 +2896,7 @@
         embed.src = '';
         embed.classList.add('hidden');
 
+        if ($('unmute-overlay-btn')) $('unmute-overlay-btn').classList.add('hidden');
         $('yt-player-wrapper').classList.add('hidden');
         if (state.ytPlayer && typeof state.ytPlayer.pauseVideo === 'function') {
           try { state.ytPlayer.pauseVideo(); } catch (_) {}
@@ -2956,6 +2986,7 @@
               html5.play().catch(() => {
                 html5.muted = true;
                 $('btn-mute').textContent = '🔇';
+                $('unmute-overlay-btn').classList.remove('hidden');
                 html5.play().catch(() => {});
                 showSyncToast('Otomatik oynatma için ses kısıldı — sesi açmak için 🔇 butonuna dokun.');
               });
@@ -2982,6 +3013,7 @@
           $('yt-player-wrapper').classList.remove('hidden');
 
           const safeOrigin = /^https?:\/\//i.test(window.location.origin || '') ? window.location.origin : '';
+          const shouldAutoMuteViewer = !isCurrentUserHost() && !!playback.is_playing;
           const buildYtSrc = (vid, startSec, auto) => {
             const qs = new URLSearchParams({
               enablejsapi: '1',
@@ -2989,6 +3021,7 @@
               modestbranding: '1',
               playsinline: '1',
               autoplay: auto ? '1' : '0',
+              mute: shouldAutoMuteViewer ? '1' : '0',
               start: String(Math.floor(startSec || 0)),
             });
             if (safeOrigin) qs.set('origin', safeOrigin);
@@ -3020,9 +3053,17 @@
                 state.ytPlayer = new window.YT.Player('yt-player', {
                   events: {
                     onReady: (ev) => {
-                      try { ev.target.setVolume(Math.round(Number($('volume-slider').value) * 100)); } catch (_) {}
-                      if (playback.current_time > 0.5) { try { ev.target.seekTo(playback.current_time, true); } catch (_) {} }
-                      if (playback.is_playing) { try { ev.target.playVideo(); } catch (_) {} }
+                      const freshPb = computeLivePlayback(state.lastPlayback || playback);
+                      if (shouldAutoMuteViewer) {
+                        try { ev.target.mute(); } catch (_) {}
+                        $('btn-mute').textContent = '🔇';
+                        $('unmute-overlay-btn').classList.remove('hidden');
+                      } else {
+                        try { ev.target.unMute(); ev.target.setVolume(Math.round(Number($('volume-slider').value) * 100)); } catch (_) {}
+                        $('unmute-overlay-btn').classList.add('hidden');
+                      }
+                      if (freshPb.current_time > 0.5) { try { ev.target.seekTo(freshPb.current_time, true); } catch (_) {} }
+                      if (freshPb.is_playing) { try { ev.target.playVideo(); } catch (_) {} }
                       setTimeout(() => { state.isApplyingRemoteSync = false; }, 500);
                     },
                     onStateChange: (ev) => {
@@ -4105,12 +4146,36 @@
           $('html5-player').volume = val;
           if (state.ytPlayer && typeof state.ytPlayer.setVolume === 'function') state.ytPlayer.setVolume(Math.round(val * 100));
         });
+        function unmuteActivePlayer() {
+          const html5 = $('html5-player');
+          html5.muted = false;
+          $('btn-mute').textContent = '🔊';
+          $('unmute-overlay-btn').classList.add('hidden');
+          const vol = Number($('volume-slider').value);
+          html5.volume = vol;
+          if (state.ytPlayer && typeof state.ytPlayer.unMute === 'function') {
+            try {
+              state.ytPlayer.unMute();
+              state.ytPlayer.setVolume(Math.round(vol * 100));
+              if (state.lastPlayback?.is_playing) state.ytPlayer.playVideo();
+            } catch (_) {}
+          }
+          if ((state.lastPlayback?.video_type === 'direct' || state.lastPlayback?.video_type === 'hls') && state.lastPlayback?.is_playing) {
+            html5.play().catch(() => {});
+          }
+        }
+        $('unmute-overlay-btn').addEventListener('click', unmuteActivePlayer);
         $('btn-mute').addEventListener('click', () => {
           const html5 = $('html5-player');
-          html5.muted = !html5.muted;
-          $('btn-mute').textContent = html5.muted ? '🔇' : '🔊';
-          if (state.ytPlayer && typeof state.ytPlayer.mute === 'function') {
-            if (html5.muted) state.ytPlayer.mute(); else state.ytPlayer.unMute();
+          const wasMuted = html5.muted || $('btn-mute').textContent === '🔇';
+          if (wasMuted) {
+            unmuteActivePlayer();
+          } else {
+            html5.muted = true;
+            $('btn-mute').textContent = '🔇';
+            if (state.ytPlayer && typeof state.ytPlayer.mute === 'function') {
+              try { state.ytPlayer.mute(); } catch (_) {}
+            }
           }
         });
         $('btn-resync').addEventListener('click', () => {
